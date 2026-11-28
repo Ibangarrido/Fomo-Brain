@@ -28,25 +28,33 @@ def run():
     brain.STATE_FILE = paper2.STATE_FILE
     brain.REPORT_FILE = REPORT_FILE
     brain.load_state = lambda path=None: paper2.load_existing()
+    original_isolate = brain.isolate_authorized_paper_positions
+    original_write_off = brain.apply_user_paper_write_offs
+    # PAPER2 requires individual evidence; never inherit engine ticker/write-off rules.
+    brain.isolate_authorized_paper_positions = lambda state: len(state.get("isolated_positions", {}))
+    brain.apply_user_paper_write_offs = lambda state: None
     original_step = brain.step
     original_sample = brain.sample
     def paper2_sample(pair, now):
         quote = original_sample(pair, now)
         liquidity = pair.get("liquidity")
         raw = liquidity.get("usd") if isinstance(liquidity, dict) else None
+        if quote is None:
+            return None
         quote["liquidity_zero_verified"] = type(raw) in (int, float) and raw == 0
         return quote
     brain.sample = paper2_sample
     from paper2_stranded_positions import (quarantine_persistent_low_liquidity,
         quarantine_persistent_missing_quotes)
     def paper2_step(state, samples, now=None):
-        report = original_step(state, samples, now)
+        samples = [q for q in samples if isinstance(q, dict)]
         quarantined = quarantine_persistent_low_liquidity(
             state, os.environ.get("GITHUB_RUN_ID"), samples,
             now if now is not None else __import__("time").time())
         quarantined += quarantine_persistent_missing_quotes(
             state, samples, os.environ.get("GITHUB_RUN_ID"),
             now if now is not None else __import__("time").time())
+        report = original_step(state, samples, now)
         if quarantined:
             report["paper2_quarantined_keys"] = quarantined
             report["open_positions"] = len(state["positions"])
@@ -60,6 +68,8 @@ def run():
     finally:
         brain.step = original_step
         brain.sample = original_sample
+        brain.isolate_authorized_paper_positions = original_isolate
+        brain.apply_user_paper_write_offs = original_write_off
     with open(REPORT_FILE, encoding="utf-8") as handle:
         report = json.load(handle)
     if report.get("run", {}).get("id") != os.environ.get("GITHUB_RUN_ID"):
