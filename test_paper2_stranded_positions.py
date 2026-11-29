@@ -126,5 +126,14 @@ class StrandedPositionsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             quarantine_persistent_missing_quotes(self.state, [], "run-1", 1000)
 
+    def test_null_feed_clears_observations_without_releasing_slot(self):
+        healthy = [{"key":"other:pool","ts":1000,"price":1.0,"liquidity":20000}]
+        quarantine_persistent_missing_quotes(self.state, healthy, "run-1", 1000, confirmed_missing_keys=("mint:pool",))
+        before = copy.deepcopy(self.state)
+        self.assertEqual(quarantine_persistent_missing_quotes(self.state, None, "run-2", 5000, confirmed_missing_keys=("mint:pool",)), [])
+        for key in ("cash", "closed", "positions", "isolated_positions"):
+            self.assertEqual(self.state[key], before[key])
+        self.assertEqual(self.state["stranded_missing_quote_observations"], {})
+
 if __name__=="__main__":
     unittest.main()
