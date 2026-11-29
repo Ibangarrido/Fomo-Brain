@@ -93,7 +93,7 @@ def quarantine_persistent_missing_quotes(state, samples, run_id, now, min_gap_se
     from brain_clean_v1 import MAX_AGE_SECONDS
     def fresh(s):
         return all(type(s.get(k)) in (int,float) and math.isfinite(s[k]) for k in ("ts","price","liquidity")) and now-MAX_AGE_SECONDS <= s["ts"] <= now+60 and s["price"]>0 and s["liquidity"]>0
-    quotes = {s["key"]: s for s in samples if isinstance(s,dict) and "key" in s}
+    quotes = {s["key"]: s for s in (samples or []) if isinstance(s,dict) and "key" in s}
     if not any(fresh(s) for s in quotes.values()):
         state.setdefault("stranded_missing_quote_observations", {}).clear()
         return []
