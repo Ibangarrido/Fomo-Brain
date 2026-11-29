@@ -1,0 +1,31 @@
+name: PAPER2 isolated regression
+on:
+  push:
+    branches: [paper2-clean-integration]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 03f35d3df9290dec0531e92f61c076cd18a4a9dd
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Overlay only candidate PAPER2 files
+        run: |
+          cp candidate/brain_clean_v1_paper2_run.py .
+          cp candidate/paper2_stranded_positions.py .
+          cp candidate/test_paper2_stranded_positions.py .
+          python -m py_compile brain_clean_v1.py brain_clean_v1_paper2.py brain_clean_v1_paper2_run.py paper2_stranded_positions.py
+      - name: Offline unit regressions only
+        run: python -m unittest -v test_brain_clean_v1_paper2 test_paper2_stranded_positions
