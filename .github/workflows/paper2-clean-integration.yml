@@ -1,11 +1,14 @@
 name: PAPER2 isolated regression
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [paper2-clean-integration]
 permissions:
   contents: read
 jobs:
   regression:
+    if: github.event_name == 'push' || github.head_ref == 'paper2-clean-integration'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -15,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: candidate
           persist-credentials: false
       - uses: actions/setup-python@v5
