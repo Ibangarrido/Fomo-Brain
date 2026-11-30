@@ -16,3 +16,7 @@ jobs:
         run: python3 brain_reset_shadow.py
       - name: Capital guard regression
         run: python3 brain_capital_guard_shadow.py
+      - name: Second chance regression
+        run: python3 brain_second_chance_shadow.py
+      - name: Memory regression
+        run: python3 brain_memory_shadow.py
