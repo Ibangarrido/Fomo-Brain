@@ -20,3 +20,5 @@ jobs:
         run: python3 brain_second_chance_shadow.py
       - name: Memory regression
         run: python3 brain_memory_shadow.py
+      - name: Paired comparison regression
+        run: python3 brain_compare_shadow.py
