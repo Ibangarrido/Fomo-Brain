@@ -1,5 +1,5 @@
 """Offline PAPER ONLY experiment; no ledger writes or network."""
-from math import isfinite
+from math import isfinite, isclose
 
 def replay(prices, threshold=.30, fee=.01, capital=10.0):
     """Prices are chronological executable bid proxies; None means no quote.
@@ -12,6 +12,8 @@ def replay(prices, threshold=.30, fee=.01, capital=10.0):
         return isinstance(p, (int,float)) and not isinstance(p,bool) and isfinite(p) and p > 0
     if not valid(prices[0]):
         raise ValueError("invalid entry")
+    def reached(value, target):
+        return value >= target or isclose(value, target, rel_tol=1e-12, abs_tol=0.0)
     units = capital * (1-fee) / prices[0]
     cash, anchor, recovered = 0., 0., False
     events = []
@@ -19,10 +21,10 @@ def replay(prices, threshold=.30, fee=.01, capital=10.0):
         if not valid(p):
             continue
         net = units*p*(1-fee)
-        if not recovered and net >= capital*(1+threshold):
+        if not recovered and reached(net, capital*(1+threshold)):
             amount = capital
             recovered = True
-        elif recovered and anchor > 0 and net >= anchor*(1+threshold):
+        elif recovered and anchor > 0 and reached(net, anchor*(1+threshold)):
             amount = net-anchor
         else:
             continue
@@ -42,4 +44,7 @@ if __name__ == "__main__":
     assert abs(r["cash"]-11.8)<1e-8
     assert replay([1, None],.30,0)["net"] is None
     assert replay([1,.01],.30,0)["cash"] == 0
+    assert abs(replay([1,1.2],.20,0)["cash"]-10)<1e-8
+    assert replay([1,1.3],.30,.01)["cash"] == 0
+    assert replay([1,1.3,None],.30,0)["residual"] is None
     print("PAPER shadow smoke tests passed")
