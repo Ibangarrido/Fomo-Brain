@@ -1,7 +1,7 @@
 """PAPER ONLY. Pure candidate reevaluation; never places orders."""
 from math import isfinite
 
-def evaluate(previous, current, min_liquidity=5000, min_volume=5000):
+def evaluate(previous, current, min_liquidity=5000, min_volume=5000, max_price_ratio=1.25):
     """Both observations must refer to the same mint and chronological seconds.
     Safety flags must be explicitly verified by the upstream data provider.
     """
@@ -16,6 +16,8 @@ def evaluate(previous, current, min_liquidity=5000, min_volume=5000):
             return "invalid_data"
         if row["price"]<=0 or row["liquidity"]<0 or row["volume_1h"]<0 or not 0<=row["buy_ratio"]<=1:
             return "invalid_data"
+    if max_price_ratio not in (1.25, 1.50, 1.75):
+        raise ValueError("unsupported experimental threshold")
     elapsed=current["timestamp"]-previous["timestamp"]
     if not 60<=elapsed<=14400:
         return "outside_window"
@@ -27,7 +29,7 @@ def evaluate(previous, current, min_liquidity=5000, min_volume=5000):
         return "volume_unconfirmed"
     if current["buy_ratio"]<.60 or current["buy_ratio"]<=previous["buy_ratio"]:
         return "pressure_unconfirmed"
-    if not 1.02<=current["price"]/previous["price"]<=1.25:
+    if not 1.02<=current["price"]/previous["price"]<=max_price_ratio:
         return "price_unconfirmed"
     return "shadow_candidate"
 
@@ -39,4 +41,8 @@ if __name__=="__main__":
     assert evaluate(p,dict(c,timestamp=90))=="outside_window"
     assert evaluate(p,dict(c,exit_executable=False))=="safety_unverified"
     assert evaluate(p,dict(c,price=3))=="price_unconfirmed"
+    assert evaluate(p,dict(c,price=1.4))=="price_unconfirmed"
+    assert evaluate(p,dict(c,price=1.4),max_price_ratio=1.50)=="shadow_candidate"
+    assert evaluate(p,dict(c,price=1.6),max_price_ratio=1.75)=="shadow_candidate"
+    assert evaluate(p,dict(c,price=1.6,exit_executable=False),max_price_ratio=1.75)=="safety_unverified"
     print("second chance smoke tests passed")
