@@ -1,15 +1,15 @@
 name: PAPER2 automatic continuation from main
 on:
   workflow_dispatch:
-  # One-shot validation when this workflow file is changed on main.
-  # Includes the explicitly authorized one-time PAPER2 epoch transition.
+  # Validate workflow changes on main without resetting the existing epoch.
   push:
     branches: [main]
     paths:
       - '.github/workflows/brain_clean_v1_paper2_continue.yml'
   schedule:
-    - cron: '8,23,38,53 * * * *'
-  # Independent fallback when GitHub drops this workflow's schedule events.
+    - cron: '13,28,43,58 * * * *'
+  # Secondary trigger on successful scheduled FOMO Brain runs.
+  # Both triggers depend on GitHub Actions scheduling.
   workflow_run:
     workflows: ['FOMO Brain']
     types: [completed]
