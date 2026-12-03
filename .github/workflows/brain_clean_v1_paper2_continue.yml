@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   recovery_gate:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'schedule'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -43,12 +43,11 @@ jobs:
               now = datetime.datetime.now(datetime.timezone.utc)
               # A successful skipped recovery is not a completed PAPER2 cycle.
               for run in runs:
-                  if run['event'] == 'workflow_run':
-                      jobs_url = run['jobs_url']
-                      with urllib.request.urlopen(urllib.request.Request(jobs_url, headers=req.headers), timeout=20) as response:
-                          jobs = json.load(response)['jobs']
-                      if not any(j['name'] == 'paper2' and j['conclusion'] == 'success' for j in jobs):
-                          continue
+                  jobs_url = run['jobs_url']
+                  with urllib.request.urlopen(urllib.request.Request(jobs_url, headers=req.headers), timeout=20) as response:
+                      jobs = json.load(response)['jobs']
+                  if not any(j['name'] == 'paper2' and j['conclusion'] == 'success' for j in jobs):
+                      continue
                   age = (now - datetime.datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))).total_seconds()
                   if age < 900:
                       proceed = False
