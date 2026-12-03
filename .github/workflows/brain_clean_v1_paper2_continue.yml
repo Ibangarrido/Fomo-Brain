@@ -8,10 +8,10 @@ on:
       - '.github/workflows/brain_clean_v1_paper2_continue.yml'
   schedule:
     - cron: '13,28,43,58 * * * *'
-  # Secondary trigger on successful scheduled FOMO Brain runs.
+  # Secondary triggers on successful scheduled FOMO Brain or PAPER1 runs.
   # Both triggers depend on GitHub Actions scheduling.
   workflow_run:
-    workflows: ['FOMO Brain']
+    workflows: ['FOMO Brain', 'Brain Clean V1 - isolated PAPER launch']
     types: [completed]
 permissions:
   contents: read
@@ -20,8 +20,45 @@ concurrency:
   group: brain-clean-v1-paper2-state
   cancel-in-progress: false
 jobs:
+  recovery_gate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+    steps:
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, datetime
+          proceed = True
+          if os.environ['EVENT'] == 'workflow_run':
+              url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/workflows/brain_clean_v1_paper2_continue.yml/runs?branch=main&status=success&per_page=10'
+              req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  runs = json.load(response)['workflow_runs']
+              now = datetime.datetime.now(datetime.timezone.utc)
+              # A successful skipped recovery is not a completed PAPER2 cycle.
+              for run in runs:
+                  if run['event'] == 'workflow_run':
+                      jobs_url = run['jobs_url']
+                      with urllib.request.urlopen(urllib.request.Request(jobs_url, headers=req.headers), timeout=20) as response:
+                          jobs = json.load(response)['jobs']
+                      if not any(j['name'] == 'paper2' and j['conclusion'] == 'success' for j in jobs):
+                          continue
+                  age = (now - datetime.datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))).total_seconds()
+                  if age < 900:
+                      proceed = False
+                  break
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('proceed=' + str(proceed).lower() + '\n')
+          PY
   paper2:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'schedule'))
+    needs: recovery_gate
+    if: needs.recovery_gate.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'schedule'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
