@@ -109,29 +109,43 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
         req = urllib.request.Request(url, headers={"User-Agent": "BrainCleanV1/1.0"})
         with urllib.request.urlopen(req, timeout=min(timeout, remaining)) as response:
             return json.load(response)
-    # New discovery and open holdings receive the budget before broad searches.
-    tracked_set = set(list(dict.fromkeys(tracked_addresses))[:8])
-    recent_addresses = discover_recent_addresses()
-    for address in list(dict.fromkeys(list(dict.fromkeys(tracked_addresses))[:8] + recent_addresses))[:28]:
-        if time.monotonic() >= deadline:
-            break
-        if not address or not address.isalnum():
-            continue
-        url = "https://api.dexscreener.com/token-pairs/v1/solana/" + address
+    # Batch up to 30 contracts per request; holdings precede discovery.
+    tracked = [a for a in dict.fromkeys(tracked_addresses) if a and a.isalnum()][:8]
+    tracked_set = set(tracked)
+    def collect(addresses, source):
+        if not addresses:
+            return
+        allowed = set(addresses)
+        url = "https://api.dexscreener.com/tokens/v1/solana/" + ",".join(addresses)
         try:
-            tracked = request_json(url, 8)
-            if not isinstance(tracked, list):
-                continue
-            for pair in tracked:
+            payload = request_json(url, 8)
+            if not isinstance(payload, list):
+                return
+            for pair in payload:
                 if not isinstance(pair, dict) or pair.get("chainId") != "solana":
                     continue
                 token = (pair.get("baseToken") or {}).get("address")
                 pool = pair.get("pairAddress")
-                if token == address and pool:
-                    pairs[token + ":" + pool] = {**pair, "_clean_source": "tracked" if address in tracked_set else "recent_profile"}
+                if token in allowed and pool:
+                    pairs[token + ":" + pool] = {**pair, "_clean_source": source}
+        except (OSError, ValueError, KeyError) as exc:
+            print("BATCH_SOURCE_ERROR", source, str(exc)[:100], flush=True)
+    collect(tracked, "tracked")
+    # Keep exact-pool fallback for tracked contracts missing from batch response.
+    received = {k.split(":", 1)[0] for k in pairs}
+    for address in tracked:
+        if address in received or time.monotonic() >= deadline - 12:
+            continue
+        try:
+            payload = request_json("https://api.dexscreener.com/token-pairs/v1/solana/" + address, 3)
+            for pair in payload if isinstance(payload, list) else []:
+                if isinstance(pair, dict) and pair.get("chainId") == "solana" and (pair.get("baseToken") or {}).get("address") == address and pair.get("pairAddress"):
+                    pairs[address + ":" + pair["pairAddress"]] = {**pair, "_clean_source": "tracked"}
         except (OSError, ValueError, KeyError) as exc:
             print("TRACKED_SOURCE_ERROR", address[:12], str(exc)[:100], flush=True)
-        time.sleep(0.35)
+    if time.monotonic() < deadline - 10:
+        recent_addresses = discover_recent_addresses()
+        collect([a for a in recent_addresses if a not in tracked_set], "recent_profile")
     for query in queries:
         if time.monotonic() >= deadline:
             print("FETCH_BUDGET_EXHAUSTED", flush=True)
@@ -644,14 +658,20 @@ def tracking_priority(state, now=None):
                       and k.split(":", 1)[0] not in held})
     cursor = state.get("watch_cursor", 0)
     rotating = (watches[cursor % len(watches):] + watches[:cursor % len(watches)]) if watches else []
-    watch_slots = min(3, len(rotating), max(0, 8 - len(held)))
+    available = max(0, 8 - len(held))
+    pending_cases = [a for a in CASE_STUDY_ADDRESSES if a not in held]
+    case_cursor = state.get("case_cursor", 0)
+    rotated_cases = (pending_cases[case_cursor % len(pending_cases):] + pending_cases[:case_cursor % len(pending_cases)]) if pending_cases else []
+    cases = rotated_cases[:min(2, available)]
+    state["case_cursor"] = (case_cursor + len(cases)) % len(pending_cases) if pending_cases else 0
+    rotating = [a for a in rotating if a not in cases]
+    watch_slots = min(3, len(rotating), max(0, available - len(cases)))
     chosen_watches = rotating[:watch_slots]
     state["watch_cursor"] = (cursor + watch_slots) % len(watches) if watches else 0
-    cases = [a for a in CASE_STUDY_ADDRESSES if a not in held and a not in chosen_watches][:2]
-    signal_slots = max(0, 8 - len(held) - watch_slots - len(cases))
+    signal_slots = max(0, available - watch_slots - len(cases))
     signals = list(dict.fromkeys(x["address"] for x in recent
                                 if x["address"] not in held + chosen_watches + cases))[:signal_slots]
-    selected = (held + chosen_watches + signals + cases)[:8]
+    selected = (held + cases + chosen_watches + signals)[:8]
     state["tracking_coverage"] = {"pending_watch_contracts": len(watches),
         "selected_watch_contracts": chosen_watches, "requested_contracts": selected,
         "watch_cursor": state["watch_cursor"]}
