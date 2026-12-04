@@ -19,7 +19,7 @@ REPORT_FILE = "brain_clean_v1_report.json"
 START_CASH = 100.0
 MAX_ENTRY = 10.0
 MAX_POSITIONS = 3
-SEARCHES = ("pump", "meme", "cat", "doge", "pepe")
+SEARCHES = ("pump", "meme")  # Lab: reduce generic ticker search noise
 MIN_LIQ = 10000.0
 MIN_VOL_1H = 5000.0
 MIN_CAP, MAX_CAP = 30000.0, 2000000.0
@@ -32,7 +32,8 @@ POLL_SECONDS = 30
 FETCH_BUDGET_SECONDS = 45
 SIGNAL_MAX_WINDOW_SECONDS = 8 * 60
 # Explicit user-provided case studies: track by contract, never infer from ticker.
-CASE_STUDY_ADDRESSES = ("4SiuAiB3xbE1Se9qxPfmGDZY812SxaeLRg4gwgNLpump",
+CASE_STUDY_ADDRESSES = ("4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump",
+                        "4SiuAiB3xbE1Se9qxPfmGDZY812SxaeLRg4gwgNLpump",
                         "GdY4Z6pYUcr3HFrABV5FEZay3J4GnjN1Uzsw6Dvxpump")
 
 
@@ -78,7 +79,7 @@ def save_json(path, obj):
     os.replace(temp, path)
 
 
-def discover_recent_addresses(limit=8):
+def discover_recent_addresses(limit=20):
     """Bounded public token-profile discovery; never bypasses trade gates."""
     url = "https://api.dexscreener.com/token-profiles/latest/v1"
     req = urllib.request.Request(url, headers={"User-Agent": "BrainCleanV1/1.0"})
@@ -111,7 +112,7 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
     # New discovery and open holdings receive the budget before broad searches.
     tracked_set = set(list(dict.fromkeys(tracked_addresses))[:8])
     recent_addresses = discover_recent_addresses()
-    for address in list(dict.fromkeys(list(dict.fromkeys(tracked_addresses))[:8] + recent_addresses))[:16]:
+    for address in list(dict.fromkeys(list(dict.fromkeys(tracked_addresses))[:8] + recent_addresses))[:28]:
         if time.monotonic() >= deadline:
             break
         if not address or not address.isalnum():
@@ -643,7 +644,7 @@ def tracking_priority(state, now=None):
                       and k.split(":", 1)[0] not in held})
     cursor = state.get("watch_cursor", 0)
     rotating = (watches[cursor % len(watches):] + watches[:cursor % len(watches)]) if watches else []
-    watch_slots = min(2, len(rotating), max(0, 8 - len(held)))
+    watch_slots = min(3, len(rotating), max(0, 8 - len(held)))
     chosen_watches = rotating[:watch_slots]
     state["watch_cursor"] = (cursor + watch_slots) % len(watches) if watches else 0
     cases = [a for a in CASE_STUDY_ADDRESSES if a not in held and a not in chosen_watches][:2]
