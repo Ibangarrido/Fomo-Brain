@@ -79,13 +79,16 @@ def save_json(path, obj):
     os.replace(temp, path)
 
 
-def discover_recent_addresses(limit=20):
+def discover_recent_addresses(limit=20, request_json=None):
     """Bounded public token-profile discovery; never bypasses trade gates."""
     url = "https://api.dexscreener.com/token-profiles/latest/v1"
     req = urllib.request.Request(url, headers={"User-Agent": "BrainCleanV1/1.0"})
     try:
-        with urllib.request.urlopen(req, timeout=8) as response:
-            profiles = json.load(response)
+        if request_json is not None:
+            profiles = request_json(url, 8)
+        else:
+            with urllib.request.urlopen(req, timeout=8) as response:
+                profiles = json.load(response)
         if not isinstance(profiles, list):
             return []
         return list(dict.fromkeys(
@@ -109,6 +112,13 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
         req = urllib.request.Request(url, headers={"User-Agent": "BrainCleanV1/1.0"})
         with urllib.request.urlopen(req, timeout=min(timeout, remaining)) as response:
             return json.load(response)
+    def valid_pair(pair):
+        if not isinstance(pair, dict) or pair.get("chainId") != "solana":
+            return False
+        base = pair.get("baseToken")
+        return (isinstance(base, dict) and isinstance(base.get("address"), str)
+                and bool(base["address"]) and isinstance(pair.get("pairAddress"), str)
+                and bool(pair["pairAddress"]))
     # Batch up to 30 contracts per request; holdings precede discovery.
     tracked = [a for a in dict.fromkeys(tracked_addresses) if a and a.isalnum()][:8]
     tracked_set = set(tracked)
@@ -122,7 +132,7 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
             if not isinstance(payload, list):
                 return
             for pair in payload:
-                if not isinstance(pair, dict) or pair.get("chainId") != "solana":
+                if not valid_pair(pair):
                     continue
                 token = (pair.get("baseToken") or {}).get("address")
                 pool = pair.get("pairAddress")
@@ -139,12 +149,12 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
         try:
             payload = request_json("https://api.dexscreener.com/token-pairs/v1/solana/" + address, 3)
             for pair in payload if isinstance(payload, list) else []:
-                if isinstance(pair, dict) and pair.get("chainId") == "solana" and (pair.get("baseToken") or {}).get("address") == address and pair.get("pairAddress"):
+                if valid_pair(pair) and pair["baseToken"]["address"] == address:
                     pairs[address + ":" + pair["pairAddress"]] = {**pair, "_clean_source": "tracked"}
         except (OSError, ValueError, KeyError) as exc:
             print("TRACKED_SOURCE_ERROR", address[:12], str(exc)[:100], flush=True)
     if time.monotonic() < deadline - 10:
-        recent_addresses = discover_recent_addresses()
+        recent_addresses = discover_recent_addresses(request_json=request_json)
         collect([a for a in recent_addresses if a not in tracked_set], "recent_profile")
     for query in queries:
         if time.monotonic() >= deadline:
@@ -153,8 +163,9 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
         url = "https://api.dexscreener.com/latest/dex/search?q=" + urllib.parse.quote(query)
         try:
             payload = request_json(url, 12)
-            for pair in payload.get("pairs") or []:
-                if pair.get("chainId") != "solana":
+            rows = payload.get("pairs") if isinstance(payload, dict) else None
+            for pair in rows if isinstance(rows, list) else []:
+                if not valid_pair(pair):
                     continue
                 addr = (pair.get("baseToken") or {}).get("address")
                 if addr and pair.get("pairAddress"):
@@ -162,7 +173,9 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
                     pairs.setdefault(key, {**pair, "_clean_source": "search"})
         except (OSError, ValueError, KeyError) as exc:
             print("SOURCE_ERROR", query, str(exc)[:160], flush=True)
-        time.sleep(0.35)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(0.35, remaining))
     return list(pairs.values())
 
 
