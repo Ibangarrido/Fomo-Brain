@@ -1,0 +1,68 @@
+"""Offline regression for experimental discovery; no ledger or network."""
+import io
+import json
+import unittest
+from unittest.mock import patch
+import brain_clean_v1 as brain
+
+
+class DiscoveryLabTests(unittest.TestCase):
+    def test_malformed_sources_preserve_tracked_quote(self):
+        held = {"chainId": "solana", "pairAddress": "pool",
+                "baseToken": {"address": "held"}}
+        def response(req, timeout):
+            url = req.full_url
+            if "/tokens/v1/solana/held" in url:
+                data = [None, {"chainId": "solana", "baseToken": "bad"}, held]
+            elif "token-profiles" in url:
+                data = {"unexpected": True}
+            else:
+                data = {"pairs": [None, {"chainId": "solana",
+                         "baseToken": {"address": "bad"}, "pairAddress": 42}, held]}
+            return io.BytesIO(json.dumps(data).encode())
+        with patch.object(brain.urllib.request, "urlopen", side_effect=response), \
+             patch.object(brain.time, "sleep"):
+            rows = brain.fetch_pairs(("meme",), ("held",))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["_clean_source"], "tracked")
+
+    def test_discovery_and_search_share_deadline(self):
+        clock = [0.0]
+        calls = []
+        def response(req, timeout):
+            calls.append((req.full_url, timeout))
+            if "token-profiles" in req.full_url:
+                clock[0] += 7
+                data = [{"chainId": "solana", "tokenAddress": "newmint"}]
+            elif "/tokens/v1/" in req.full_url:
+                clock[0] += 8
+                data = []
+            else:
+                clock[0] += timeout
+                data = {"pairs": []}
+            return io.BytesIO(json.dumps(data).encode())
+        with patch.object(brain, "FETCH_BUDGET_SECONDS", 20), \
+             patch.object(brain.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(brain.time, "sleep", side_effect=lambda n: clock.__setitem__(0, clock[0]+n)), \
+             patch.object(brain.urllib.request, "urlopen", side_effect=response):
+            brain.fetch_pairs(("meme", "pump"), ())
+        self.assertEqual(len(calls), 3)
+        self.assertIn("token-profiles", calls[0][0])
+        self.assertEqual(calls[-1][1], 5)
+        self.assertEqual(clock[0], 20)
+
+    def test_missing_batch_contract_uses_exact_fallback(self):
+        held = {"chainId": "solana", "pairAddress": "original",
+                "baseToken": {"address": "held"}}
+        def response(req, timeout):
+            data = [held] if "/token-pairs/v1/solana/held" in req.full_url else []
+            return io.BytesIO(json.dumps(data).encode())
+        with patch.object(brain.urllib.request, "urlopen", side_effect=response) as http:
+            rows = brain.fetch_pairs((), ("held",))
+        self.assertEqual([r["pairAddress"] for r in rows], ["original"])
+        self.assertTrue(any("/token-pairs/v1/solana/held" in c.args[0].full_url
+                            for c in http.call_args_list))
+
+
+if __name__ == "__main__":
+    unittest.main()
