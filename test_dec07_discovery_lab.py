@@ -94,5 +94,19 @@ class DiscoveryLabTests(unittest.TestCase):
         self.assertEqual({r["pairAddress"] for r in rows}, {"original", "alternate"})
 
 
+    def test_missing_active_pool_precedes_optional_fallback(self):
+        calls = []
+        held = {"chainId": "solana", "pairAddress": "original",
+                "baseToken": {"address": "held"}}
+        def response(req, timeout):
+            calls.append(req.full_url)
+            data = [held] if "/token-pairs/v1/solana/held" in req.full_url else []
+            return io.BytesIO(json.dumps(data).encode())
+        with patch.object(brain.urllib.request, "urlopen", side_effect=response):
+            rows = brain.fetch_pairs((), ("watch", "held"), ("held:original",))
+        self.assertIn("held", [r["baseToken"]["address"] for r in rows])
+        self.assertIn("/token-pairs/v1/solana/held", calls[1])
+
+
 if __name__ == "__main__":
     unittest.main()
