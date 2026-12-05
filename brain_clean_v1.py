@@ -124,9 +124,12 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=(), required_pool_keys=()):
                 and ((pair.get("txns") or {}).get("m5") is None
                      or isinstance((pair.get("txns") or {}).get("m5"), dict)))
     # Batch up to 30 contracts per request; holdings precede discovery.
-    tracked = [a for a in dict.fromkeys(tracked_addresses) if a and a.isalnum()][:8]
-    tracked_set = set(tracked)
     required = set(required_pool_keys)
+    # Reserve the bounded batch for active pools before optional watch addresses.
+    held_addresses = sorted({k.split(":", 1)[0] for k in required if isinstance(k, str) and ":" in k})
+    tracked = [a for a in dict.fromkeys([*held_addresses, *tracked_addresses])
+               if isinstance(a, str) and a and a.isalnum()][:8]
+    tracked_set = set(tracked)
     def collect(addresses, source):
         if not addresses:
             return
