@@ -108,5 +108,21 @@ class DiscoveryLabTests(unittest.TestCase):
         self.assertIn("/token-pairs/v1/solana/held", calls[1])
 
 
+    def test_active_pool_reserved_before_batch_cap(self):
+        held = {"chainId": "solana", "pairAddress": "original",
+                "baseToken": {"address": "held"}}
+        calls = []
+        def response(req, timeout):
+            calls.append(req.full_url)
+            data = [held] if "/tokens/v1/solana/held," in req.full_url else []
+            return io.BytesIO(json.dumps(data).encode())
+        watches = tuple("watch" + str(i) for i in range(8))
+        with patch.object(brain.urllib.request, "urlopen", side_effect=response):
+            rows = brain.fetch_pairs((), watches, ("held:original",))
+        self.assertEqual(len(calls[0].rsplit("/", 1)[-1].split(",")), 8)
+        self.assertIn("held", calls[0].rsplit("/", 1)[-1].split(","))
+        self.assertEqual([r["pairAddress"] for r in rows], ["original"])
+
+
 if __name__ == "__main__":
     unittest.main()
