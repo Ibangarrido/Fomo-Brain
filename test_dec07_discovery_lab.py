@@ -77,5 +77,22 @@ class DiscoveryLabTests(unittest.TestCase):
                             for c in http.call_args_list))
 
 
+    def test_alternate_batch_pool_does_not_hide_missing_held_pool(self):
+        held = {"chainId": "solana", "pairAddress": "original",
+                "baseToken": {"address": "held"}}
+        alternate = {**held, "pairAddress": "alternate"}
+        def response(req, timeout):
+            if "/token-pairs/v1/solana/held" in req.full_url:
+                data = [held]
+            elif "/tokens/v1/solana/held" in req.full_url:
+                data = [alternate]
+            else:
+                data = []
+            return io.BytesIO(json.dumps(data).encode())
+        with patch.object(brain.urllib.request, "urlopen", side_effect=response):
+            rows = brain.fetch_pairs((), ("held",), ("held:original",))
+        self.assertEqual({r["pairAddress"] for r in rows}, {"original", "alternate"})
+
+
 if __name__ == "__main__":
     unittest.main()
