@@ -102,7 +102,7 @@ def discover_recent_addresses(limit=20, request_json=None):
         return []
 
 
-def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
+def fetch_pairs(queries=SEARCHES, tracked_addresses=(), required_pool_keys=()):
     pairs = {}
     deadline = time.monotonic() + FETCH_BUDGET_SECONDS
     def request_json(url, timeout):
@@ -126,6 +126,7 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
     # Batch up to 30 contracts per request; holdings precede discovery.
     tracked = [a for a in dict.fromkeys(tracked_addresses) if a and a.isalnum()][:8]
     tracked_set = set(tracked)
+    required = set(required_pool_keys)
     def collect(addresses, source):
         if not addresses:
             return
@@ -148,7 +149,11 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
     # Keep exact-pool fallback for tracked contracts missing from batch response.
     received = {k.split(":", 1)[0] for k in pairs}
     for address in tracked:
-        if address in received or time.monotonic() >= deadline - 12:
+        missing_pool = any(k.startswith(address + ":") and k not in pairs
+                           for k in required)
+        if address in received and not missing_pool:
+            continue
+        if time.monotonic() >= deadline - (0 if missing_pool else 12):
             continue
         try:
             payload = request_json("https://api.dexscreener.com/token-pairs/v1/solana/" + address, 3)
@@ -929,7 +934,8 @@ def main():
         if cycle and time.monotonic() - started >= RUN_BUDGET_SECONDS - FETCH_BUDGET_SECONDS:
             break
         now = time.time()
-        raw = fetch_pairs(tracked_addresses=tracking_priority(state))
+        raw = fetch_pairs(tracked_addresses=tracking_priority(state),
+                          required_pool_keys=state["positions"].keys())
         selection_counts["raw_pool_observations"] += len(raw)
         raw = select_pairs(raw, {**state.get("isolated_positions", {}),
                                  **state["positions"]})
