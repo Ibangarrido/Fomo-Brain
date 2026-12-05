@@ -148,7 +148,10 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=(), required_pool_keys=()):
     collect(tracked, "tracked")
     # Keep exact-pool fallback for tracked contracts missing from batch response.
     received = {k.split(":", 1)[0] for k in pairs}
-    for address in tracked:
+    # Missing active holding pools take precedence over optional watchlist fallbacks.
+    fallback_order = sorted(tracked, key=lambda address: not any(
+        k.startswith(address + ":") and k not in pairs for k in required))
+    for address in fallback_order:
         missing_pool = any(k.startswith(address + ":") and k not in pairs
                            for k in required)
         if address in received and not missing_pool:
