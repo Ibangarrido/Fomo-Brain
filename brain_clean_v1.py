@@ -118,7 +118,11 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
         base = pair.get("baseToken")
         return (isinstance(base, dict) and isinstance(base.get("address"), str)
                 and bool(base["address"]) and isinstance(pair.get("pairAddress"), str)
-                and bool(pair["pairAddress"]))
+                and bool(pair["pairAddress"])
+                and all(pair.get(field) is None or isinstance(pair.get(field), dict)
+                        for field in ("liquidity", "volume", "txns"))
+                and ((pair.get("txns") or {}).get("m5") is None
+                     or isinstance((pair.get("txns") or {}).get("m5"), dict)))
     # Batch up to 30 contracts per request; holdings precede discovery.
     tracked = [a for a in dict.fromkeys(tracked_addresses) if a and a.isalnum()][:8]
     tracked_set = set(tracked)
