@@ -26,6 +26,19 @@ class DiscoveryLabTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["_clean_source"], "tracked")
 
+    def test_nested_malformed_quotes_do_not_poison_poll(self):
+        held = {"chainId": "solana", "pairAddress": "original",
+                "baseToken": {"address": "held"}}
+        bad = [{**held, "pairAddress": "bad" + str(i), **fields}
+               for i, fields in enumerate([
+                   {"liquidity": "bad"}, {"volume": [1]},
+                   {"txns": 42}, {"txns": {"m5": "bad"}}])]
+        def response(req, timeout):
+            return io.BytesIO(json.dumps(bad + [held]).encode())
+        with patch.object(brain.urllib.request, "urlopen", side_effect=response):
+            rows = brain.fetch_pairs((), ("held",))
+        self.assertEqual([r["pairAddress"] for r in rows], ["original"])
+
     def test_discovery_and_search_share_deadline(self):
         clock = [0.0]
         calls = []
