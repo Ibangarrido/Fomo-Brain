@@ -677,17 +677,26 @@ def step(state, samples, now=None):
 def tracking_priority(state, now=None):
     """Holdings first, then signals, with reserved rotating rejected-token slots."""
     now = time.time() if now is None else now
-    held = list(dict.fromkeys(k.split(":", 1)[0] for k in
-                              list(state["positions"]) + list(state.get("isolated_positions", {}))))
+    active = list(dict.fromkeys(k.split(":", 1)[0] for k in state["positions"]))
+    isolated = sorted({k.split(":", 1)[0] for k in state.get("isolated_positions", {})
+                       if k.split(":", 1)[0] not in active})
+    # Quarantined assets remain monitored, but cannot monopolize discovery.
+    isolated_cursor = state.get("isolated_cursor", 0)
+    rotated_isolated = (isolated[isolated_cursor % len(isolated):] +
+                        isolated[:isolated_cursor % len(isolated)]) if isolated else []
+    selected_isolated = rotated_isolated[:min(2, max(0, 8 - len(active)))]
+    state["isolated_cursor"] = ((isolated_cursor + len(selected_isolated)) %
+                                len(isolated)) if isolated else 0
+    held = active + selected_isolated
     recent = sorted((v[-1] for v in state["history"].values() if v and gate(v[-1]) is None),
                     key=lambda s: s["ts"], reverse=True)
     watches = sorted({k.split(":", 1)[0] for k, w in state.get("watchlist", {}).items()
                       if 0 <= now - w["ts"] <= 86400 and not w.get("anomaly_seen")
-                      and k.split(":", 1)[0] not in held})
+                      and k.split(":", 1)[0] not in active + isolated})
     cursor = state.get("watch_cursor", 0)
     rotating = (watches[cursor % len(watches):] + watches[:cursor % len(watches)]) if watches else []
     available = max(0, 8 - len(held))
-    pending_cases = [a for a in CASE_STUDY_ADDRESSES if a not in held]
+    pending_cases = [a for a in CASE_STUDY_ADDRESSES if a not in active + isolated]
     case_cursor = state.get("case_cursor", 0)
     rotated_cases = (pending_cases[case_cursor % len(pending_cases):] + pending_cases[:case_cursor % len(pending_cases)]) if pending_cases else []
     cases = rotated_cases[:min(2, available)]
@@ -698,11 +707,13 @@ def tracking_priority(state, now=None):
     state["watch_cursor"] = (cursor + watch_slots) % len(watches) if watches else 0
     signal_slots = max(0, available - watch_slots - len(cases))
     signals = list(dict.fromkeys(x["address"] for x in recent
-                                if x["address"] not in held + chosen_watches + cases))[:signal_slots]
+                                if x["address"] not in active + isolated + chosen_watches + cases))[:signal_slots]
     selected = (held + cases + chosen_watches + signals)[:8]
     state["tracking_coverage"] = {"pending_watch_contracts": len(watches),
         "selected_watch_contracts": chosen_watches, "requested_contracts": selected,
-        "watch_cursor": state["watch_cursor"]}
+        "watch_cursor": state["watch_cursor"],
+        "pending_isolated_contracts": len(isolated),
+        "selected_isolated_contracts": selected_isolated}
     return selected
 
 
