@@ -124,5 +124,23 @@ class DiscoveryLabTests(unittest.TestCase):
         self.assertEqual([r["pairAddress"] for r in rows], ["original"])
 
 
+    def test_isolated_rotation_preserves_discovery_and_active_capacity(self):
+        state = {"positions": {"active:pool": {}},
+                 "isolated_positions": {"iso%d:pool" % i: {} for i in range(7)},
+                 "history": {},
+                 "watchlist": {"watch%d:pool" % i: {"ts": 100} for i in range(8)}}
+        seen = set()
+        for _ in range(4):
+            selected = brain.tracking_priority(state, now=100)
+            coverage = state["tracking_coverage"]
+            self.assertEqual(selected[0], "active")
+            self.assertLessEqual(len(selected), 8)
+            self.assertEqual(len(coverage["selected_isolated_contracts"]), 2)
+            self.assertEqual(len(coverage["selected_watch_contracts"]), 3)
+            self.assertTrue(any(a in selected for a in brain.CASE_STUDY_ADDRESSES))
+            seen.update(coverage["selected_isolated_contracts"])
+        self.assertEqual(seen, {"iso%d" % i for i in range(7)})
+
+
 if __name__ == "__main__":
     unittest.main()
