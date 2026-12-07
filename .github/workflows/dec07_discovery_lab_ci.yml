@@ -22,3 +22,7 @@ jobs:
       - name: Capital protection and staged targets (temporary test wallets)
         if: ${{ !cancelled() }}
         run: python -m unittest -v test_protection_lab.py test_targets_lab.py
+
+      - name: Static scheduling and state-lock regressions (no workflow execution)
+        if: ${{ !cancelled() }}
+        run: python -m unittest -v test_workflow_queue.py
