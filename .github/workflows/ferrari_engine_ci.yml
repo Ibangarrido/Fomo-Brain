@@ -1,0 +1,18 @@
+name: Ferrari integrated offline bench
+on:
+  push:
+    branches: [ferrari-radar-batch-lab]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest -v test_ferrari_radar_batch_lab test_ferrari_checkpoint_lab test_ferrari_watchdog_lab test_ferrari_integration_lab test_ferrari_engine_lab
