@@ -66,3 +66,45 @@ def scan(pairs, *, min_age_days=7, limit=10):
         "paper_entries_triggered": 0,
         "scope": "pre-filter snapshots only; not evidence of a historical reactivation or executable entry",
     }
+
+
+def recurring_names(observations, *, min_days=7, max_days=15):
+    """Research-only historical matches, using supplied snapshots; no network.
+    
+    Each observation contains chain, address, name and observed_at (Unix seconds).
+    Contract case is preserved except on known EVM chains. First observed time
+    is not necessarily launch time. Matches are not evidence of common ownership.
+    """
+    import unicodedata
+    if not 0 <= min_days <= max_days:
+        raise ValueError("invalid recurrence window")
+    groups = {}
+    for row in observations:
+        chain, address, name = (row.get(k) for k in ("chain", "address", "name"))
+        timestamp = number(row.get("observed_at"))
+        if not all(isinstance(x, str) and x.strip() for x in (chain, address, name)):
+            continue
+        if timestamp is None or timestamp <= 0:
+            continue
+        chain = chain.strip().lower()
+        address = address.strip()
+        if chain in {"ethereum", "bsc", "base", "arbitrum", "polygon", "optimism", "avalanche"}:
+            address = address.lower()
+        name = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+        if not name:
+            continue
+        contracts = groups.setdefault((chain, name), {})
+        contracts[address] = min(timestamp, contracts.get(address, timestamp))
+    matches = []
+    for (chain, name), contracts in sorted(groups.items()):
+        ordered = sorted((t, a) for a, t in contracts.items())
+        for i, (later, address) in enumerate(ordered):
+            for earlier, previous in reversed(ordered[:i]):
+                days = (later - earlier) / 86400
+                if days > max_days:
+                    break
+                if days >= min_days:
+                    matches.append(dict(chain=chain, name=name, address=address,
+                                        previous_address=previous, gap_days=days,
+                                        status="RESEARCH_ONLY"))
+    return matches
