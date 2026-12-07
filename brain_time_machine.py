@@ -35,3 +35,29 @@ def summarize(paths, *, minimum=50, **kwargs):
                 target_first=sum(r["reason"]=="target" for r in valid),
                 stop_first=sum(r["reason"]=="stop" for r in valid),
                 mean_net_return=sum(r["net_return"] for r in valid)/n if n >= minimum else None)
+
+def staged_replay(prices, *, stop=0.35, cost=0.04):
+    """Half at +100%, remainder trails peak by 25%; sampled fills only."""
+    if replay(prices, stop=stop, cost=cost) is None:
+        return None
+    initial = prices[0]
+    peak = initial
+    remaining = 1.0
+    proceeds = 0.0
+    for price in prices[1:]:
+        peak = max(peak, price)
+        if price <= initial*(1-stop) or (remaining == 0.5 and price <= peak*0.75):
+            return proceeds + remaining*price/initial - 1 - cost
+        if remaining == 1 and price >= initial*2:
+            proceeds += 0.5*price/initial
+            remaining = 0.5
+    return proceeds + remaining*prices[-1]/initial - 1 - cost
+
+def compare_exits(paths, *, stop=0.35, cost=0.04):
+    """Paired comparison on identical paths; no strategy selection."""
+    pairs = []
+    for path in paths:
+        baseline = replay(path, stop=stop, cost=cost)
+        if baseline is not None:
+            pairs.append((baseline["net_return"], staged_replay(path, stop=stop, cost=cost)))
+    return pairs
