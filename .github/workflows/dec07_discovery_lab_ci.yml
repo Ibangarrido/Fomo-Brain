@@ -18,3 +18,7 @@ jobs:
           python-version: '3.12'
       - name: Discovery regression (mocked network)
         run: python -m unittest -v test_dec07_discovery_lab.py
+
+      - name: Capital protection and staged targets (temporary test wallets)
+        if: ${{ !cancelled() }}
+        run: python -m unittest -v test_protection_lab.py test_targets_lab.py
