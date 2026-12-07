@@ -142,5 +142,37 @@ class DiscoveryLabTests(unittest.TestCase):
         self.assertEqual(seen, {"iso%d" % i for i in range(7)})
 
 
+
+class RecurringNamesTests(unittest.TestCase):
+    def test_distinct_contracts_and_first_seen(self):
+        from reactivation_radar import recurring_names
+        def row(address, day, name="SOLMAN", chain="solana"):
+            return dict(address=address, observed_at=1000000+day*86400,
+                        name=name, chain=chain)
+        rows = [row("AbC", 0), row("AbC", 8), row("abc", 10, " solman "),
+                row("other", 10, chain="base"), row("early", 2),
+                row("late", 30)]
+        matches = recurring_names(rows)
+        self.assertEqual({(m["previous_address"], m["address"]) for m in matches},
+                         {("AbC", "abc"), ("early", "abc")})
+        self.assertTrue(all(m["status"] == "RESEARCH_ONLY" for m in matches))
+
+    def test_boundaries_and_invalid_data(self):
+        from reactivation_radar import recurring_names
+        for gap, expected in [(6, 0), (7, 1), (15, 1), (16, 0)]:
+            rows = [dict(chain="solana", address=a, name="Meme",
+                         observed_at=1000000+d*86400)
+                    for a,d in [("A",0),("B",gap)]]
+            rows.append(dict(chain="solana", address="C", name="Meme",
+                             observed_at=float("nan")))
+            self.assertEqual(len(recurring_names(rows)), expected)
+
+    def test_evm_case_does_not_duplicate_contract(self):
+        from reactivation_radar import recurring_names
+        rows = [dict(chain="base", address=a, name="Meme", observed_at=t)
+                for a,t in [("0xABC",1000000),("0xabc",1864000)]]
+        self.assertEqual(recurring_names(rows), [])
+
+
 if __name__ == "__main__":
     unittest.main()
