@@ -1,0 +1,26 @@
+name: Ferrari isolated offline bench
+on:
+  push:
+    branches: [ferrari-radar-batch-lab]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ferrari_*_lab.py'
+      - 'test_ferrari_*_lab.py'
+      - '.github/workflows/ferrari_lab_ci.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event_name == 'push' || github.head_ref == 'ferrari-radar-batch-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run isolated offline regressions
+        run: python -m unittest -v test_ferrari_radar_batch_lab test_ferrari_checkpoint_lab test_ferrari_watchdog_lab test_ferrari_integration_lab
