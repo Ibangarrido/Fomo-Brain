@@ -174,5 +174,28 @@ class RecurringNamesTests(unittest.TestCase):
         self.assertEqual(recurring_names(rows), [])
 
 
+
+class TimeMachineTests(unittest.TestCase):
+    def test_stop_before_target(self):
+        from brain_time_machine import replay
+        self.assertEqual(replay([1, .5, 3])["reason"], "stop")
+        self.assertAlmostEqual(replay([1, .5, 3])["net_return"], -.54)
+
+    def test_missing_and_minimum(self):
+        from brain_time_machine import summarize
+        result = summarize([[1, 2], [1, float("nan")]])
+        self.assertEqual(result["unknown"], 1)
+        self.assertIsNone(result["mean_net_return"])
+
+    def test_paired_exits(self):
+        from brain_time_machine import compare_exits
+        a, b = compare_exits([[1, 2, 4, 3]])[0]
+        self.assertAlmostEqual(a, .96)
+        self.assertAlmostEqual(b, 1.46)
+        a, b = compare_exits([[1, 2, .5]])[0]
+        self.assertAlmostEqual(a, .96)
+        self.assertAlmostEqual(b, .21)
+
+
 if __name__ == "__main__":
     unittest.main()
