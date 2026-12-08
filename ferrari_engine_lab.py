@@ -1,5 +1,5 @@
 """Offline orchestration; accepts supplied evidence, never trades or touches PAPER2."""
-from ferrari_radar_batch_lab import plan,batch_urls,verified_pairs
+from ferrari_radar_batch_lab import plan,batch_urls,verified_pairs,freshness
 from ferrari_checkpoint_lab import CheckpointJournal
 from ferrari_watchdog_lab import diagnose
 from ferrari_learning_lab import evaluate
@@ -22,6 +22,7 @@ def cycle(directory, cycle_id, evidence):
     requested=p["active"]+p["discovery"]+p["isolated"]
     pairs=verified_pairs(evidence["payload"],requested)
     report={"plan":p,"batch_urls":batch_urls(requested),"observed_pairs":len(pairs),
+            "pool_freshness":{k:len(v) for k,v in freshness(pairs,evidence["now_ts"]).items()},
             "watchdog":diagnose(evidence["runs"],evidence["now_iso"]),
             "losses":summarize(evidence["closed"]),
             "learning":evaluate(evidence["trials"],evidence["cutoff"]),
