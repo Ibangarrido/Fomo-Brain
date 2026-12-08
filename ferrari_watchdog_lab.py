@@ -33,5 +33,5 @@ def diagnose(runs, now, max_gap=1800, max_runtime=1200):
     else:
         status="HEALTHY"
     return {"status":status,"last_engine_run":last.get("id") if last else None,
-            "gap_seconds":gap,"newest_run":newest.get("id") if newest else None,
+            "gap_seconds":gap,"coverage_status":("UNKNOWN" if gap is None else "GAP" if gap>max_gap else "WITHIN_LIMIT"),"newest_run":newest.get("id") if newest else None,
             "paper_only":True}
