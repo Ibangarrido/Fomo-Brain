@@ -21,8 +21,16 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(s["report"]["losses"]["loss_rows"],1)
             self.assertEqual(len(s["report"]["exit_comparison"]),12)
             self.assertEqual(s["report"]["learning"]["status"],"INSUFFICIENT_EVIDENCE")
+            self.assertEqual(s["report"]["learning_audit"]["status"],"INSUFFICIENT_EVIDENCE")
+            self.assertFalse(s["report"]["learning_audit"]["automatic_rule_changes"])
             self.assertEqual(cycle(d,"one",e),s)
+            with self.assertRaises(ValueError):
+                cycle(d,"one",{**e,"candidate_id":"different"})
             with self.assertRaises(ValueError):
                 cycle(d,"two",{**e,"payload":{}})
             self.assertEqual(CheckpointJournal(d).latest(),(1,s))
-            self.assertEqual(cycle(d,"two",e)["cursor"],4)
+            trials=[dict(verified=True,split="holdout",candidate_id="v2",frozen_at=80,entry_ts=100,exit_ts=160,contract=str(i),trial_id=str(i),reason="age",baseline_net=-1,candidate_net=2,exposure=10) for i in range(30)]
+            next_state=cycle(d,"two",{**e,"paired_trials":trials,"candidate_id":"v2"})
+            self.assertEqual(next_state["cursor"],4)
+            self.assertEqual(next_state["report"]["learning_audit"]["status"],"REVIEW_CANDIDATE")
+            self.assertEqual(next_state["cash"],100)
