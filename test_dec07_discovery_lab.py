@@ -232,5 +232,28 @@ class TimeMachineTests(unittest.TestCase):
         self.assertIsNone(staged_liquidity_replay([1, 2], [False, True]))
 
 
+    def test_protected_comparison_retains_unresolved_and_unknown(self):
+        from brain_time_machine import compare_exits_protected
+        result = compare_exits_protected([
+            ([1, 2, 4], [True, True, True], [True, False, True]),
+            ([1, .01], [True, False], [True, False]),
+            ([1, 2], [True, None], [True, True]),
+        ])
+        self.assertEqual(result["total"], 3)
+        self.assertEqual(result["counts"]["baseline"],
+                         dict(resolved=1, blocked=1, unknown=1))
+        self.assertEqual(result["counts"]["staged"],
+                         dict(resolved=1, blocked=2, unknown=0))
+        self.assertEqual(result["paired_resolved"], 0)
+        self.assertIsNone(result["mean_delta"])
+
+    def test_protected_comparison_complete_and_empty(self):
+        from brain_time_machine import compare_exits_protected
+        result = compare_exits_protected([([1, 2, 4, 3], [True]*4, [True]*4)])
+        self.assertEqual(result["paired_resolved"], 1)
+        self.assertAlmostEqual(result["mean_delta"], .5)
+        self.assertIsNone(compare_exits_protected([])["mean_delta"])
+
+
 if __name__ == "__main__":
     unittest.main()
