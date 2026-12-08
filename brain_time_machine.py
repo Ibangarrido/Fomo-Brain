@@ -105,3 +105,38 @@ def staged_liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
             return dict(reason="stop" if stopped else "horizon",
                         net_return=proceeds-1-cost, sample=i,
                         gross_proceeds=proceeds, remaining=0.0)
+
+
+def compare_exits_protected(cases, *, stop=0.35, cost=0.04):
+    """Paired offline comparison; retain every case, including unresolved exits.
+
+    Each case is (prices, baseline_flags, staged_flags). Flags must be
+    independently validated for the requested size of each strategy.
+    The legacy price-only comparator is not execution evidence.
+    """
+    def classify(result):
+        if result is None:
+            return "unknown"
+        if result["net_return"] is None:
+            return "blocked"
+        return "resolved"
+
+    rows = []
+    counts = {name: dict(resolved=0, blocked=0, unknown=0)
+              for name in ("baseline", "staged")}
+    for prices, baseline_flags, staged_flags in cases:
+        baseline = liquidity_replay(prices, baseline_flags, stop=stop, cost=cost)
+        staged = staged_liquidity_replay(prices, staged_flags, stop=stop, cost=cost)
+        row = dict(baseline=baseline, staged=staged)
+        for name in counts:
+            status = classify(row[name])
+            row[name + "_status"] = status
+            counts[name][status] += 1
+        rows.append(row)
+    paired = [r for r in rows if r["baseline_status"] == r["staged_status"] == "resolved"]
+    # Do not publish a headline return on a selected subset of survivors.
+    complete = bool(rows) and len(paired) == len(rows)
+    return dict(status="RESEARCH_ONLY", total=len(rows), counts=counts,
+                paired_resolved=len(paired), rows=rows,
+                mean_delta=(sum(r["staged"]["net_return"] - r["baseline"]["net_return"]
+                                for r in paired)/len(paired) if complete else None))
