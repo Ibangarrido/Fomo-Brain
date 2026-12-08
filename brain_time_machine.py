@@ -1,6 +1,10 @@
 """Offline research only. No orders, network, persistence or wallet access."""
 import math
 
+
+def _valid_price(price):
+    return type(price) in (int, float) and math.isfinite(price) and price > 0
+
 def replay(prices, *, target=1.0, stop=0.35, cost=0.04):
     """Replay ordered sampled prices; fills at observed price, not threshold.
     Missing/invalid samples make the outcome unknown. No interpolation.
@@ -10,10 +14,12 @@ def replay(prices, *, target=1.0, stop=0.35, cost=0.04):
         raise ValueError("invalid parameters")
     if len(prices) < 2:
         return None
-    if any(not isinstance(p, (int, float)) or not math.isfinite(p) or p <= 0 for p in prices):
+    if not _valid_price(prices[0]):
         return None
     initial = prices[0]
     for index, price in enumerate(prices[1:], 1):
+        if not _valid_price(price):
+            return None
         change = price / initial - 1
         if change <= -stop or change >= target:
             return dict(reason="stop" if change <= -stop else "target",
@@ -45,6 +51,8 @@ def staged_replay(prices, *, stop=0.35, cost=0.04):
     remaining = 1.0
     proceeds = 0.0
     for price in prices[1:]:
+        if not _valid_price(price):
+            return None
         peak = max(peak, price)
         if price <= initial*(1-stop) or (remaining == 0.5 and price <= peak*0.75):
             return proceeds + remaining*price/initial - 1 - cost
@@ -59,7 +67,9 @@ def compare_exits(paths, *, stop=0.35, cost=0.04):
     for path in paths:
         baseline = replay(path, stop=stop, cost=cost)
         if baseline is not None:
-            pairs.append((baseline["net_return"], staged_replay(path, stop=stop, cost=cost)))
+            staged = staged_replay(path, stop=stop, cost=cost)
+            if staged is not None:
+                pairs.append((baseline["net_return"], staged))
     return pairs
 
 def liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
@@ -83,11 +93,16 @@ def staged_liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
     """
     if len(prices) != len(executable) or any(type(x) is not bool for x in executable):
         return None
-    if replay(prices, stop=stop, cost=cost) is None or not executable[0]:
+    if not (0 < stop < 1 and 0 <= cost < 1):
+        raise ValueError("invalid parameters")
+    if len(prices) < 2 or not _valid_price(prices[0]) or not executable[0]:
         return None
     initial = peak = prices[0]
     remaining, proceeds = 1.0, 0.0
     for i, price in enumerate(prices[1:], 1):
+        if not _valid_price(price):
+            return dict(reason="quote_unknown", net_return=None, sample=i,
+                        gross_proceeds=proceeds, remaining=remaining)
         peak = max(peak, price)
         final = i == len(prices)-1
         stopped = price <= initial*(1-stop) or (remaining == 0.5 and price <= peak*0.75)
@@ -115,7 +130,7 @@ def compare_exits_protected(cases, *, stop=0.35, cost=0.04):
     The legacy price-only comparator is not execution evidence.
     """
     def classify(result):
-        if result is None:
+        if result is None or result["reason"] == "quote_unknown":
             return "unknown"
         if result["net_return"] is None:
             return "blocked"
