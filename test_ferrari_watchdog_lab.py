@@ -13,7 +13,10 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(diagnose([{**BASE,"event":"workflow_run","automatic_origin":False}],NOW)["status"],"NO_VERIFIED_AUTOMATIC_RUN")
     def test_pending(self):
         r={**BASE,"id":2,"created_at":"2026-12-07T09:55:00+01:00","engine":None,"status":"queued"}
-        self.assertEqual(diagnose([BASE,r],NOW)["status"],"RUN_PENDING")
+        result=diagnose([BASE,r],NOW)
+        self.assertEqual(result["status"],"RUN_PENDING")
+        self.assertEqual(result["coverage_status"],"GAP")
+        self.assertEqual(result["gap_seconds"],6600)
     def test_stalled(self):
         self.assertEqual(diagnose([{**BASE,"engine":None,"status":"in_progress"}],NOW)["status"],"RUN_STALLED")
     def test_healthy(self):
