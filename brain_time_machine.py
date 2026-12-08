@@ -61,3 +61,16 @@ def compare_exits(paths, *, stop=0.35, cost=0.04):
         if baseline is not None:
             pairs.append((baseline["net_return"], staged_replay(path, stop=stop, cost=cost)))
     return pairs
+
+def liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
+    """Conservative research replay: executable flags must come from size-aware quotes.
+    Unknown or failed exit is unresolved, never a realized gain.
+    """
+    if len(prices) != len(executable) or any(type(x) is not bool for x in executable):
+        return None
+    result = replay(prices, stop=stop, cost=cost)
+    if result is None or not executable[0]:
+        return None
+    if not executable[result["sample"]]:
+        return dict(reason="exit_unresolved", net_return=None, sample=result["sample"])
+    return result
