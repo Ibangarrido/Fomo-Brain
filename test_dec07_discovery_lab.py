@@ -213,5 +213,24 @@ class TimeMachineTests(unittest.TestCase):
         self.assertIsNone(liquidity_replay([1, 2], [True]))
 
 
+    def test_staged_liquidity_failed_partial_and_trailing(self):
+        from brain_time_machine import staged_liquidity_replay
+        failed = staged_liquidity_replay([1, 2, 4], [True, False, True])
+        self.assertIsNone(failed["net_return"])
+        self.assertEqual(failed["remaining"], 1.0)
+        failed = staged_liquidity_replay([1, 2, 4, .01], [True, True, True, False])
+        self.assertIsNone(failed["net_return"])
+        self.assertEqual(failed["gross_proceeds"], 1.0)
+        self.assertEqual(failed["remaining"], .5)
+
+    def test_staged_liquidity_success_and_invalid(self):
+        from brain_time_machine import staged_liquidity_replay, staged_replay
+        for path in ([1, 2, 4, 3], [1, 2, .5], [1, .01], [1, 2]):
+            result = staged_liquidity_replay(path, [True]*len(path))
+            self.assertAlmostEqual(result["net_return"], staged_replay(path))
+        self.assertIsNone(staged_liquidity_replay([1, 2], [True, None]))
+        self.assertIsNone(staged_liquidity_replay([1, 2], [False, True]))
+
+
 if __name__ == "__main__":
     unittest.main()
