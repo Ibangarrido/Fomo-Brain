@@ -74,3 +74,34 @@ def liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
     if not executable[result["sample"]]:
         return dict(reason="exit_unresolved", net_return=None, sample=result["sample"])
     return result
+
+
+def staged_liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
+    """Offline staged exit; flags must cover the actual requested sale size.
+    A failed sale terminates the replay as unresolved, not as a realized return.
+    Gross proceeds from earlier successful partial sales remain observable.
+    """
+    if len(prices) != len(executable) or any(type(x) is not bool for x in executable):
+        return None
+    if replay(prices, stop=stop, cost=cost) is None or not executable[0]:
+        return None
+    initial = peak = prices[0]
+    remaining, proceeds = 1.0, 0.0
+    for i, price in enumerate(prices[1:], 1):
+        peak = max(peak, price)
+        final = i == len(prices)-1
+        stopped = price <= initial*(1-stop) or (remaining == 0.5 and price <= peak*0.75)
+        partial = remaining == 1 and price >= initial*2 and not final and not stopped
+        if not (stopped or partial or final):
+            continue
+        if not executable[i]:
+            return dict(reason="exit_unresolved", net_return=None, sample=i,
+                        gross_proceeds=proceeds, remaining=remaining)
+        if partial:
+            proceeds += 0.5*price/initial
+            remaining = 0.5
+        else:
+            proceeds += remaining*price/initial
+            return dict(reason="stop" if stopped else "horizon",
+                        net_return=proceeds-1-cost, sample=i,
+                        gross_proceeds=proceeds, remaining=0.0)
