@@ -34,3 +34,15 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(next_state["cursor"],4)
             self.assertEqual(next_state["report"]["learning_audit"]["status"],"REVIEW_CANDIDATE")
             self.assertEqual(next_state["cash"],100)
+
+    def test_exit_replay_identity_and_gap(self):
+        from ferrari_strategy_lab import replay
+        first=dict(contract="a",pool="p",ts=100,price=1,verified=True)
+        second={**first,"ts":200,"price":0.5}
+        self.assertIsNone(replay([first,{**second,"contract":"b"}],.2,.15))
+        self.assertIsNone(replay([first,{**second,"pool":"q"}],.2,.15))
+        self.assertIsNone(replay([first,second],.2,.15,fee=1.1))
+        result=replay([first,second],.2,.15)
+        self.assertEqual(result["reason"],"stop")
+        self.assertLess(result["net_eur"],-5)
+        self.assertFalse(result["execution_verified"])
