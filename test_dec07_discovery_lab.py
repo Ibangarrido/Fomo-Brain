@@ -255,5 +255,28 @@ class TimeMachineTests(unittest.TestCase):
         self.assertIsNone(compare_exits_protected([])["mean_delta"])
 
 
+    def test_completed_exit_survives_later_missing_price(self):
+        from brain_time_machine import replay, liquidity_replay, staged_liquidity_replay
+        self.assertEqual(replay([1, 2, None])["reason"], "target")
+        self.assertEqual(liquidity_replay([1, 2, None], [True]*3)["sample"], 1)
+        self.assertEqual(staged_liquidity_replay([1, .5, None], [True]*3)["reason"], "stop")
+
+    def test_missing_before_exit_is_unknown(self):
+        from brain_time_machine import replay, compare_exits_protected
+        self.assertIsNone(replay([1, None, 2]))
+        result = compare_exits_protected([([1, None, 2], [True]*3, [True]*3)])
+        self.assertEqual(result["counts"]["staged"]["unknown"], 1)
+        self.assertIsNone(result["mean_delta"])
+
+    def test_partial_proceeds_survive_missing_quote(self):
+        from brain_time_machine import staged_liquidity_replay, compare_exits
+        result = staged_liquidity_replay([1, 2, None], [True]*3)
+        self.assertEqual(result["reason"], "quote_unknown")
+        self.assertEqual(result["gross_proceeds"], 1.0)
+        self.assertEqual(result["remaining"], .5)
+        self.assertIsNone(result["net_return"])
+        self.assertEqual(compare_exits([[1, 2, None]]), [])
+
+
 if __name__ == "__main__":
     unittest.main()
