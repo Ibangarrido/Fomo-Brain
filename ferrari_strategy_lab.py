@@ -65,3 +65,25 @@ def recurring(events, now):
         if name and e.get("contract") and 0<=now-e["ts"]<=15*86400:
             groups[name].add(e["contract"])
     return {k:sorted(v) for k,v in groups.items() if len(v)>1}
+
+
+def realized_metrics(closed):
+    """Experimental closed-trade P&L only; never count deposits or unrealized marks."""
+    seen={}
+    excluded=0
+    for row in closed:
+        if row.get("kind")!="closed_trade" or row.get("paper_only") is not True or not row.get("trade_id") or not valid(row.get("net_eur")):
+            excluded+=1
+            continue
+        key=row["trade_id"]
+        value=row["net_eur"]
+        if key in seen and seen[key]!=value:
+            raise ValueError("Conflicting closed trade P&L")
+        seen[key]=value
+    wins=sum(v for v in seen.values() if v>0)
+    losses=-sum(v for v in seen.values() if v<0)
+    return dict(closed=len(seen),excluded=excluded,net_eur=wins-losses,
+                gross_profit=wins,gross_loss=losses,
+                profit_factor=wins/losses if losses else None,
+                status="DESCRIPTIVE" if seen else "INSUFFICIENT_EVIDENCE",
+                execution_verified=False)
