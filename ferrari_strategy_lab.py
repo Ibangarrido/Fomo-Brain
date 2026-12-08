@@ -41,6 +41,11 @@ def replay(quotes, target, stop, cost=10, fee=0.01):
     """Observed quotes only; no assumed fills at stop threshold."""
     if len(quotes)<2 or any(q.get("verified") is not True or not valid(q.get("price")) or q["price"]<=0 for q in quotes):
         return None
+    identity=(quotes[0].get("contract"),quotes[0].get("pool"))
+    if not all(identity) or any((q.get("contract"),q.get("pool"))!=identity or not valid(q.get("ts")) for q in quotes):
+        return None
+    if not all(valid(x) for x in (target,stop,cost,fee)) or target<=0 or not 0<stop<1 or cost<=0 or not 0<=fee<1:
+        return None
     if any(b["ts"]<=a["ts"] for a,b in zip(quotes,quotes[1:])):
         return None
     entry=quotes[0]["price"]
