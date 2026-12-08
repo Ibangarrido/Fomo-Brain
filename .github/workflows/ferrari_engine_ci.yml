@@ -15,4 +15,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m unittest -v test_ferrari_radar_batch_lab test_ferrari_checkpoint_lab test_ferrari_watchdog_lab test_ferrari_integration_lab test_ferrari_engine_lab
+      - run: python -m unittest -v test_ferrari_radar_batch_lab test_ferrari_checkpoint_lab test_ferrari_watchdog_lab test_ferrari_integration_lab test_ferrari_engine_lab test_ferrari_learning_audit_lab
