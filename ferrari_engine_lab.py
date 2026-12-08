@@ -7,7 +7,7 @@ from ferrari_learning_audit_lab import audit
 import hashlib
 import json
 from ferrari_loss_audit_lab import summarize
-from ferrari_strategy_lab import analogues,confirmed,compare_exits,recurring
+from ferrari_strategy_lab import analogues,confirmed,compare_exits,recurring,realized_metrics
 
 def cycle(directory, cycle_id, evidence):
     journal=CheckpointJournal(directory)
@@ -25,6 +25,7 @@ def cycle(directory, cycle_id, evidence):
             "pool_freshness":{k:len(v) for k,v in freshness(pairs,evidence["now_ts"]).items()},
             "watchdog":diagnose(evidence["runs"],evidence["now_iso"]),
             "losses":summarize(evidence["closed"]),
+            "realized_metrics":realized_metrics(evidence["closed"]),
             "learning":evaluate(evidence["trials"],evidence["cutoff"]),
             "learning_audit":audit(evidence.get("paired_trials",[]),evidence["cutoff"],evidence.get("candidate_id","unconfigured")),
             "analogues":analogues(evidence["current"],evidence["history"]),
