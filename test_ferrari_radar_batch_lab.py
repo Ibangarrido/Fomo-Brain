@@ -23,5 +23,12 @@ class RadarTests(unittest.TestCase):
     def test_invalid_response(self):
         with self.assertRaises(ValueError):
             verified_pairs({},[])
+    def test_case_rotation_and_freshness(self):
+        from ferrari_radar_batch_lab import freshness
+        self.assertEqual(plan([],[],[],[addr(i) for i in range(4)],2)["discovery"],[addr(2),addr(3)])
+        now=1000000
+        pairs=[{"pairCreatedAt":(now-age)*1000} for age in (600,700000,20,-10)]+[{}]
+        self.assertEqual({k:len(v) for k,v in freshness(pairs,now).items()},
+                         {"recent":1,"old":1,"too_new":1,"unknown":2})
 if __name__=="__main__":
     unittest.main()
