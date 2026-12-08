@@ -197,5 +197,21 @@ class TimeMachineTests(unittest.TestCase):
         self.assertAlmostEqual(b, .21)
 
 
+    def test_liquidity_failure_never_realizes_target_or_crash(self):
+        from brain_time_machine import liquidity_replay
+        for price in (2, .1, .01):
+            result = liquidity_replay([1, price], [True, False])
+            self.assertEqual(result["reason"], "exit_unresolved")
+            self.assertIsNone(result["net_return"])
+            self.assertEqual(result["sample"], 1)
+
+    def test_liquidity_replay_executable_and_invalid(self):
+        from brain_time_machine import liquidity_replay
+        self.assertAlmostEqual(liquidity_replay([1, .01], [True, True])["net_return"], -1.03)
+        self.assertIsNone(liquidity_replay([1, 2], [False, True]))
+        self.assertIsNone(liquidity_replay([1, 2], [True, None]))
+        self.assertIsNone(liquidity_replay([1, 2], [True]))
+
+
 if __name__ == "__main__":
     unittest.main()
