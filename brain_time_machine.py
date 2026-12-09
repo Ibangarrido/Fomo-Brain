@@ -76,10 +76,12 @@ def liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
     """Conservative research replay: executable flags must come from size-aware quotes.
     Unknown or failed exit is unresolved, never a realized gain.
     """
-    if len(prices) != len(executable) or any(type(x) is not bool for x in executable):
+    if len(prices) != len(executable):
         return None
     result = replay(prices, stop=stop, cost=cost)
-    if result is None or not executable[0]:
+    if result is None or executable[0] is not True:
+        return None
+    if type(executable[result["sample"]]) is not bool:
         return None
     if not executable[result["sample"]]:
         return dict(reason="exit_unresolved", net_return=None, sample=result["sample"])
@@ -91,11 +93,11 @@ def staged_liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
     A failed sale terminates the replay as unresolved, not as a realized return.
     Gross proceeds from earlier successful partial sales remain observable.
     """
-    if len(prices) != len(executable) or any(type(x) is not bool for x in executable):
+    if len(prices) != len(executable):
         return None
     if not (0 < stop < 1 and 0 <= cost < 1):
         raise ValueError("invalid parameters")
-    if len(prices) < 2 or not _valid_price(prices[0]) or not executable[0]:
+    if len(prices) < 2 or not _valid_price(prices[0]) or executable[0] is not True:
         return None
     initial = peak = prices[0]
     remaining, proceeds = 1.0, 0.0
@@ -109,6 +111,11 @@ def staged_liquidity_replay(prices, executable, *, stop=0.35, cost=0.04):
         partial = remaining == 1 and price >= initial*2 and not final and not stopped
         if not (stopped or partial or final):
             continue
+        if type(executable[i]) is not bool:
+            if proceeds == 0:
+                return None
+            return dict(reason="quote_unknown", net_return=None, sample=i,
+                        gross_proceeds=proceeds, remaining=remaining)
         if not executable[i]:
             return dict(reason="exit_unresolved", net_return=None, sample=i,
                         gross_proceeds=proceeds, remaining=remaining)
