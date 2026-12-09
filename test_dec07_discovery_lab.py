@@ -278,5 +278,33 @@ class TimeMachineTests(unittest.TestCase):
         self.assertEqual(compare_exits([[1, 2, None]]), [])
 
 
+    def test_liquidity_unknown_after_completed_exit_is_irrelevant(self):
+        from brain_time_machine import liquidity_replay, staged_liquidity_replay
+        baseline = liquidity_replay([1, 2, 3], [True, True, None])
+        self.assertAlmostEqual(baseline["net_return"], .96)
+        staged = staged_liquidity_replay([1, .5, 3], [True, True, None])
+        self.assertAlmostEqual(staged["net_return"], -.54)
+        self.assertEqual(staged["remaining"], 0)
+
+    def test_unknown_liquidity_on_non_execution_sample(self):
+        from brain_time_machine import staged_liquidity_replay
+        result = staged_liquidity_replay([1, 1.2, 2, 4, 3],
+                                         [True, None, True, None, True])
+        self.assertAlmostEqual(result["net_return"], 1.46)
+
+    def test_unknown_liquidity_after_partial_preserves_proceeds(self):
+        from brain_time_machine import compare_exits_protected
+        result = compare_exits_protected([
+            ([1, 2, 4, 3], [True]*4, [True, True, True, None])
+        ])
+        staged = result["rows"][0]["staged"]
+        self.assertEqual(staged["reason"], "quote_unknown")
+        self.assertEqual(staged["gross_proceeds"], 1.0)
+        self.assertEqual(staged["remaining"], .5)
+        self.assertIsNone(staged["net_return"])
+        self.assertEqual(result["counts"]["staged"]["unknown"], 1)
+        self.assertIsNone(result["mean_delta"])
+
+
 if __name__ == "__main__":
     unittest.main()
