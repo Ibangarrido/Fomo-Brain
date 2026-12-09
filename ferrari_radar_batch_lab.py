@@ -55,3 +55,20 @@ def freshness(pairs, now_ts, max_age=7*86400, min_age=300):
                 category="old" if age>max_age else "too_new" if age<min_age else "recent"
         result[category].append(p)
     return result
+
+
+def discovery_queue(profiles, generic, excluded, limit=30):
+    """Reserve discovery capacity for recent-profile leads, not verified entries.
+    Inputs are ordered upstream; pool freshness must still be checked.
+    """
+    if type(limit) is not int or not 1<=limit<=30:
+        raise ValueError("Invalid discovery limit")
+    blocked=set(unique(excluded))
+    recent=[a for a in unique(profiles) if a not in blocked]
+    fallback=[a for a in unique(generic) if a not in blocked and a not in recent]
+    reserve=(limit*3+3)//4
+    first=recent[:reserve]
+    second=fallback[:limit-len(first)]
+    rest=recent[len(first):len(first)+limit-len(first)-len(second)]
+    return {"addresses":first+second+rest,
+            "profile_count":len(first)+len(rest),"generic_count":len(second)}
