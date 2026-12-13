@@ -46,11 +46,33 @@ def run():
                 "PAPER2 bookkeeping only: two independently observed runs; no sale, "
                 "no proceeds and no verified executable route")
         return report
+    # Keep active positions first and reserve discovery capacity.
+    original_tracking = brain.tracking_priority
+    def paper2_tracking(state, now=None):
+        isolated = state.get("isolated_positions", {})
+        # Isolated positions remain in the ledger and are audited separately.
+        # Rotate at most two isolated contracts through unused tracking slots.
+        view = dict(state)
+        view["isolated_positions"] = {}
+        selected = original_tracking(view, now)
+        state["watch_cursor"] = view["watch_cursor"]
+        state["tracking_coverage"] = view["tracking_coverage"]
+        addresses = sorted({k.split(":", 1)[0] for k in isolated} - set(selected))
+        cursor = state.get("isolated_tracking_cursor", 0)
+        count = min(2, 8 - len(selected), len(addresses))
+        extra = [addresses[(cursor+i) % len(addresses)] for i in range(count)]
+        state["isolated_tracking_cursor"] = (cursor+count) % len(addresses) if addresses else 0
+        selected = selected + extra
+        state["tracking_coverage"]["requested_contracts"] = selected
+        state["tracking_coverage"]["selected_isolated_contracts"] = extra
+        return selected
+    brain.tracking_priority = paper2_tracking
     brain.step = paper2_step
     try:
         brain.main()
     finally:
         brain.step = original_step
+        brain.tracking_priority = original_tracking
     with open(REPORT_FILE, encoding="utf-8") as handle:
         report = json.load(handle)
     if report.get("run", {}).get("id") != os.environ.get("GITHUB_RUN_ID"):
