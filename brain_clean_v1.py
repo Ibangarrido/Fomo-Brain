@@ -632,28 +632,70 @@ def step(state, samples, now=None):
 
 
 def tracking_priority(state, now=None):
-    """Holdings first, then signals, with reserved rotating rejected-token slots."""
+    """PAPER experiment: four rotating watches, up to three active mints,
+    one rotating isolated mint; eight distinct tracked contracts per poll.
+
+    Active protection always comes first. Isolated holdings cannot exhaust
+    the radar budget. Unused slots go to existing signals/case studies,
+    without changing entry gates, balances or holding status.
+    """
     now = time.time() if now is None else now
-    held = list(dict.fromkeys(k.split(":", 1)[0] for k in
-                              list(state["positions"]) + list(state.get("isolated_positions", {}))))
-    recent = sorted((v[-1] for v in state["history"].values() if v and gate(v[-1]) is None),
-                    key=lambda s: s["ts"], reverse=True)
+    active = list(dict.fromkeys(k.split(":", 1)[0] for k in state["positions"]))
+    active_set = set(active)
+    isolated = sorted({k.split(":", 1)[0] for k in state.get("isolated_positions", {})
+                       if k.split(":", 1)[0] not in active_set})
+    held = active_set | set(isolated)
     watches = sorted({k.split(":", 1)[0] for k, w in state.get("watchlist", {}).items()
                       if 0 <= now - w["ts"] <= 86400 and not w.get("anomaly_seen")
                       and k.split(":", 1)[0] not in held})
-    cursor = state.get("watch_cursor", 0)
-    rotating = (watches[cursor % len(watches):] + watches[:cursor % len(watches)]) if watches else []
-    watch_slots = min(2, len(rotating), max(0, 8 - len(held)))
-    chosen_watches = rotating[:watch_slots]
-    state["watch_cursor"] = (cursor + watch_slots) % len(watches) if watches else 0
-    cases = [a for a in CASE_STUDY_ADDRESSES if a not in held and a not in chosen_watches][:2]
-    signal_slots = max(0, 8 - len(held) - watch_slots - len(cases))
+    # Normally <= MAX_POSITIONS (3). Preserve active priority even if a
+    # restored state violates that invariant, and expose any overflow.
+    selected_active = active[:8]
+    remaining = 8 - len(selected_active)
+    isolated_slots = min(1, len(isolated), remaining)
+    watch_slots = min(4, len(watches), remaining - isolated_slots)
+
+    def rotate(items, slots, cursor_key):
+        cursor = state.get(cursor_key, 0)
+        if not isinstance(cursor, int) or isinstance(cursor, bool) or cursor < 0:
+            cursor = 0
+        if not items:
+            state[cursor_key] = 0
+            return []
+        start = cursor % len(items)
+        chosen = (items[start:] + items[:start])[:slots]
+        # Advance on request, not on quote success: missing quotes must
+        # never permanently pin either independent rotation.
+        state[cursor_key] = (start + len(chosen)) % len(items)
+        return chosen
+
+    chosen_watches = rotate(watches, watch_slots, "watch_cursor")
+    chosen_isolated = rotate(isolated, isolated_slots, "isolated_cursor")
+    selected = selected_active + chosen_watches + chosen_isolated
+
+    # Fill spare capacity without displacing either reserved rotation.
+    spare = 8 - len(selected)
+    cases = [a for a in CASE_STUDY_ADDRESSES
+             if a not in held and a not in chosen_watches][:min(2, spare)]
+    recent = sorted((v[-1] for v in state["history"].values() if v and gate(v[-1]) is None),
+                    key=lambda s: s["ts"], reverse=True)
     signals = list(dict.fromkeys(x["address"] for x in recent
-                                if x["address"] not in held + chosen_watches + cases))[:signal_slots]
-    selected = (held + chosen_watches + signals + cases)[:8]
-    state["tracking_coverage"] = {"pending_watch_contracts": len(watches),
-        "selected_watch_contracts": chosen_watches, "requested_contracts": selected,
-        "watch_cursor": state["watch_cursor"]}
+                                 if x["address"] not in held
+                                 and x["address"] not in chosen_watches
+                                 and x["address"] not in cases))[:spare - len(cases)]
+    selected += signals + cases
+    state["tracking_coverage"] = {
+        "pending_watch_contracts": len(watches),
+        "selected_watch_contracts": chosen_watches,
+        "watch_cursor": state["watch_cursor"],
+        "active_contracts": len(active),
+        "selected_active_contracts": selected_active,
+        "unrequested_active_contracts": active[8:],
+        "pending_isolated_contracts": len(isolated),
+        "selected_isolated_contracts": chosen_isolated,
+        "isolated_cursor": state["isolated_cursor"],
+        "requested_contracts": selected,
+    }
     return selected
 
 

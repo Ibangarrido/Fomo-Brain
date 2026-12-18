@@ -439,6 +439,89 @@ class CleanPaperTests(unittest.TestCase):
         self.assertNotIn("bad", selected)
         self.assertEqual(len(selected), 8)
 
+
+    def test_tracking_431_saturated_ledger_rotates_all_60_watches_and_15_isolated(self):
+        import copy
+        import json
+        state = brain.new_state()
+        state["cash"] = 83.1234
+        state["positions"] = {f"active{i}:pool": {"cost": 10} for i in range(3)}
+        state["isolated_positions"] = {f"isolated{i:02}:pool": {"cost": 10}
+                                        for i in range(15)}
+        state["closed"] = [{"key": "historical:pool", "pnl_eur": -2}]
+        state["watchlist"] = {f"watch{i:02}:pool": {"ts": 1000, "price": 1}
+                              for i in range(60)}
+        baseline = copy.deepcopy(state)
+        seen_watch, seen_isolated = set(), set()
+        for poll in range(15):
+            requested = brain.tracking_priority(state, now=2000)
+            coverage = state["tracking_coverage"]
+            self.assertEqual(requested[:3], ["active0", "active1", "active2"])
+            self.assertEqual(len(requested), 8)
+            self.assertEqual(len(set(requested)), 8)
+            self.assertEqual(len(coverage["selected_watch_contracts"]), 4)
+            self.assertEqual(len(coverage["selected_isolated_contracts"]), 1)
+            self.assertEqual(coverage["watch_cursor"], ((poll + 1) * 4) % 60)
+            self.assertEqual(coverage["isolated_cursor"], (poll + 1) % 15)
+            seen_watch.update(coverage["selected_watch_contracts"])
+            seen_isolated.update(coverage["selected_isolated_contracts"])
+            state = json.loads(json.dumps(state))  # restart, no quote required
+        self.assertEqual(seen_watch, {f"watch{i:02}" for i in range(60)})
+        self.assertEqual(seen_isolated, {f"isolated{i:02}" for i in range(15)})
+        for key in baseline:
+            self.assertEqual(state[key], baseline[key], key)
+
+    def test_tracking_431_cursors_independent_and_legacy_state(self):
+        state = brain.new_state()
+        state["watch_cursor"] = 3
+        state["watchlist"] = {f"w{i}:pool": {"ts": 1000} for i in range(7)}
+        state["isolated_positions"] = {f"i{i}:pool": {} for i in range(3)}
+        brain.tracking_priority(state, now=2000)
+        self.assertEqual(state["tracking_coverage"]["selected_watch_contracts"],
+                         ["w3", "w4", "w5", "w6"])
+        self.assertEqual(state["tracking_coverage"]["selected_isolated_contracts"], ["i0"])
+        self.assertEqual(state["watch_cursor"], 0)
+        self.assertEqual(state["isolated_cursor"], 1)
+        state["watchlist"] = {}
+        brain.tracking_priority(state, now=2000)
+        self.assertEqual(state["tracking_coverage"]["selected_isolated_contracts"], ["i1"])
+        self.assertEqual(state["isolated_cursor"], 2)
+
+    def test_tracking_431_deduplicates_mints_and_excludes_invalid_watches(self):
+        state = brain.new_state()
+        state["positions"] = {"held:a": {}, "held:b": {}}
+        state["isolated_positions"] = {"held:c": {}, "isolated:a": {}, "isolated:b": {}}
+        state["watchlist"] = {"held:x": {"ts": 1000}, "isolated:x": {"ts": 1000},
+                              "watch:a": {"ts": 1000}, "watch:b": {"ts": 1000},
+                              "future:a": {"ts": 3000}, "expired:a": {"ts": -90000},
+                              "anomaly:a": {"ts": 1000, "anomaly_seen": True}}
+        requested = brain.tracking_priority(state, now=2000)
+        coverage = state["tracking_coverage"]
+        self.assertEqual(coverage["selected_active_contracts"], ["held"])
+        self.assertEqual(coverage["selected_isolated_contracts"], ["isolated"])
+        self.assertEqual(coverage["selected_watch_contracts"], ["watch"])
+        self.assertEqual(coverage["pending_isolated_contracts"], 1)
+        self.assertEqual(coverage["pending_watch_contracts"], 1)
+        self.assertNotIn("future", requested)
+        self.assertNotIn("expired", requested)
+        self.assertNotIn("anomaly", requested)
+        self.assertEqual(len(requested), len(set(requested)))
+
+    def test_tracking_431_empty_groups_and_active_overflow(self):
+        state = brain.new_state()
+        state["watch_cursor"], state["isolated_cursor"] = 3, 5
+        self.assertLessEqual(len(brain.tracking_priority(state, now=2000)), 8)
+        self.assertEqual(state["watch_cursor"], 0)
+        self.assertEqual(state["isolated_cursor"], 0)
+        state["positions"] = {f"a{i}:pool": {} for i in range(9)}
+        state["watchlist"] = {"watch:pool": {"ts": 1000}}
+        state["isolated_positions"] = {"iso:pool": {}}
+        requested = brain.tracking_priority(state, now=2000)
+        self.assertEqual(requested, [f"a{i}" for i in range(8)])
+        self.assertEqual(state["tracking_coverage"]["unrequested_active_contracts"], ["a8"])
+        self.assertEqual(state["tracking_coverage"]["selected_watch_contracts"], [])
+        self.assertEqual(state["tracking_coverage"]["selected_isolated_contracts"], [])
+
     def test_pool_selection_keeps_exact_holding_and_liquid_discovery_pool(self):
         def pair(token, pool, liquidity):
             return {"baseToken": {"address": token}, "pairAddress": pool,
