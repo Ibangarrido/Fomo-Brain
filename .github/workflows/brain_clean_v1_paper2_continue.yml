@@ -175,29 +175,42 @@ jobs:
           from pathlib import Path
           import brain_clean_v1_paper2 as p
           state = p.load_existing()
-          key = "iban-paper2-topup-2026-12-11-100eur"
           contributions = state.setdefault("virtual_capital_contributions", {})
           if not isinstance(contributions, dict):
               raise RuntimeError("Invalid contribution ledger")
-          if key in contributions:
-              if contributions[key].get("amount_eur") != 100:
-                  raise RuntimeError("Contribution identity mismatch")
-              print("PAPER2_TOPUP_ALREADY_APPLIED", key, state["cash"])
-          else:
+          authorized = (
+              ("iban-paper2-topup-2026-12-11-100eur", 100.0),
+              ("iban-paper2-topup-2026-12-18-100eur", 100.0),
+          )
+          # Check all known identities before mutating any cash.
+          for key, amount in authorized:
+              if key in contributions:
+                  existing = contributions[key]
+                  if (not isinstance(existing, dict) or existing.get("amount_eur") != amount
+                          or existing.get("mode") != "PAPER ONLY"):
+                      raise RuntimeError("Contribution identity mismatch: " + key)
+          changed = False
+          for key, amount in authorized:
+              if key in contributions:
+                  print("PAPER2_TOPUP_ALREADY_APPLIED", key, state["cash"])
+                  continue
               before = state["cash"]
-              after = before + 100.0
+              after = before + amount
               if not math.isfinite(after):
                   raise RuntimeError("Invalid resulting cash")
               state["cash"] = after
-              contributions[key] = {"amount_eur": 100.0, "cash_before": before,
+              contributions[key] = {"amount_eur": amount, "cash_before": before,
                                     "cash_after": after, "run_id": os.environ["GITHUB_RUN_ID"],
                                     "mode": "PAPER ONLY"}
+              changed = True
+              print("PAPER2_TOPUP_APPLIED", key, before, after)
+          if changed:
               target = Path(p.STATE_FILE)
               temp = target.with_suffix(".topup.tmp")
               temp.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8")
               os.replace(temp, target)
-              assert p.load_existing()["virtual_capital_contributions"][key]["amount_eur"] == 100
-              print("PAPER2_TOPUP_APPLIED", key, before, after)
+          saved = p.load_existing()["virtual_capital_contributions"]
+          assert all(saved[key]["amount_eur"] == amount for key, amount in authorized)
           PY
       - name: Execute existing PAPER2 only
         env:
