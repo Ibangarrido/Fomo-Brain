@@ -473,6 +473,7 @@ class CleanPaperTests(unittest.TestCase):
 
     def test_tracking_431_cursors_independent_and_legacy_state(self):
         state = brain.new_state()
+        state["positions"] = {f"a{i}:pool": {} for i in range(3)}
         state["watch_cursor"] = 3
         state["watchlist"] = {f"w{i}:pool": {"ts": 1000} for i in range(7)}
         state["isolated_positions"] = {f"i{i}:pool": {} for i in range(3)}
@@ -521,6 +522,75 @@ class CleanPaperTests(unittest.TestCase):
         self.assertEqual(state["tracking_coverage"]["unrequested_active_contracts"], ["a8"])
         self.assertEqual(state["tracking_coverage"]["selected_watch_contracts"], [])
         self.assertEqual(state["tracking_coverage"]["selected_isolated_contracts"], [])
+
+
+    def test_tracking_431_run276_shape_reuses_three_empty_active_slots(self):
+        import copy
+        import json
+        state = brain.new_state()
+        state["cash"] = 113.56256604458623
+        state["isolated_positions"] = {f"i{i:02}:pool": {"cost": 10} for i in range(15)}
+        state["watchlist"] = {f"w{i:02}:pool": {"ts": 1000} for i in range(60)}
+        state["watch_cursor"] = 0
+        baseline = copy.deepcopy(state)
+        seen_watch, seen_isolated = set(), []
+        for poll in range(15):
+            requested = brain.tracking_priority(state, now=2000)
+            coverage = state["tracking_coverage"]
+            self.assertEqual(len(requested), 8)
+            self.assertEqual(coverage["allocation"],
+                             {"radar": 7, "active": 0, "isolated": 1,
+                              "signals": 0, "cases": 0, "unused": 0})
+            self.assertEqual(coverage["watch_cursor"], ((poll + 1) * 7) % 60)
+            self.assertEqual(coverage["isolated_cursor"], (poll + 1) % 15)
+            seen_watch.update(coverage["selected_watch_contracts"])
+            seen_isolated.extend(coverage["selected_isolated_contracts"])
+            state = json.loads(json.dumps(state))
+        self.assertEqual(seen_watch, {f"w{i:02}" for i in range(60)})
+        self.assertEqual(len(seen_isolated), 15)
+        self.assertEqual(len(set(seen_isolated)), 15)
+        for key in baseline:
+            if key != "watch_cursor":
+                self.assertEqual(state[key], baseline[key], key)
+
+    def test_tracking_431_reallocates_missing_isolated_slot_and_declares_spares(self):
+        state = brain.new_state()
+        state["positions"] = {f"a{i}:pool": {} for i in range(3)}
+        state["watchlist"] = {f"w{i}:pool": {"ts": 1000} for i in range(10)}
+        brain.tracking_priority(state, now=2000)
+        self.assertEqual(state["tracking_coverage"]["allocation"],
+                         {"radar": 5, "active": 3, "isolated": 0,
+                          "signals": 0, "cases": 0, "unused": 0})
+        state["watchlist"] = {"w0:pool": {"ts": 1000}}
+        state["history"] = {"sig:pool": [{**sample(60000, 1500, key="sig:pool"),
+                                           "address": "sig"}]}
+        requested = brain.tracking_priority(state, now=2000)
+        coverage = state["tracking_coverage"]
+        self.assertEqual(coverage["allocation"],
+                         {"radar": 1, "active": 3, "isolated": 0,
+                          "signals": 1, "cases": 2, "unused": 1})
+        self.assertEqual(coverage["selected_signal_contracts"], ["sig"])
+        self.assertEqual(coverage["selected_case_study_contracts"], list(brain.CASE_STUDY_ADDRESSES))
+        self.assertEqual(sum(coverage["allocation"].values()), 8)
+        self.assertEqual(len(requested), 7)
+
+    def test_tracking_431_normalizes_old_cursors_after_bucket_resize(self):
+        state = brain.new_state()
+        state["positions"] = {f"a{i}:pool": {} for i in range(3)}
+        state["watchlist"] = {f"w{i}:pool": {"ts": 1000} for i in range(5)}
+        state["isolated_positions"] = {f"i{i}:pool": {} for i in range(2)}
+        state["watch_cursor"], state["isolated_cursor"] = 126, 313
+        brain.tracking_priority(state, now=2000)
+        self.assertEqual(state["tracking_coverage"]["selected_watch_contracts"],
+                         ["w1", "w2", "w3", "w4"])
+        self.assertEqual(state["tracking_coverage"]["selected_isolated_contracts"], ["i1"])
+        self.assertEqual(state["watch_cursor"], 0)
+        self.assertEqual(state["isolated_cursor"], 0)
+        state["watchlist"].pop("w4:pool")
+        state["isolated_positions"].pop("i1:pool")
+        brain.tracking_priority(state, now=2000)
+        self.assertLess(state["watch_cursor"], len(state["watchlist"]))
+        self.assertLess(state["isolated_cursor"], len(state["isolated_positions"]))
 
     def test_pool_selection_keeps_exact_holding_and_liquid_discovery_pool(self):
         def pair(token, pool, liquidity):

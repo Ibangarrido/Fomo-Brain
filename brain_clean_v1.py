@@ -636,8 +636,9 @@ def tracking_priority(state, now=None):
     one rotating isolated mint; eight distinct tracked contracts per poll.
 
     Active protection always comes first. Isolated holdings cannot exhaust
-    the radar budget. Unused slots go to existing signals/case studies,
-    without changing entry gates, balances or holding status.
+    the radar budget. Unused active/isolated slots go to radar first;
+    signals/case studies can use only remaining capacity, without changing
+    entry gates, balances or holding status.
     """
     now = time.time() if now is None else now
     active = list(dict.fromkeys(k.split(":", 1)[0] for k in state["positions"]))
@@ -653,7 +654,7 @@ def tracking_priority(state, now=None):
     selected_active = active[:8]
     remaining = 8 - len(selected_active)
     isolated_slots = min(1, len(isolated), remaining)
-    watch_slots = min(4, len(watches), remaining - isolated_slots)
+    watch_slots = min(len(watches), remaining - isolated_slots)
 
     def rotate(items, slots, cursor_key):
         cursor = state.get(cursor_key, 0)
@@ -694,6 +695,11 @@ def tracking_priority(state, now=None):
         "pending_isolated_contracts": len(isolated),
         "selected_isolated_contracts": chosen_isolated,
         "isolated_cursor": state["isolated_cursor"],
+        "selected_signal_contracts": signals,
+        "selected_case_study_contracts": cases,
+        "allocation": {"radar": len(chosen_watches), "active": len(selected_active),
+                       "isolated": len(chosen_isolated), "signals": len(signals),
+                       "cases": len(cases), "unused": 8 - len(selected)},
         "requested_contracts": selected,
     }
     return selected
