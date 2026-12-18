@@ -592,6 +592,25 @@ class CleanPaperTests(unittest.TestCase):
         self.assertLess(state["watch_cursor"], len(state["watchlist"]))
         self.assertLess(state["isolated_cursor"], len(state["isolated_positions"]))
 
+
+    def test_tracking_431_persists_bounded_per_poll_allocation_journal(self):
+        import json
+        state = brain.new_state()
+        state["watchlist"] = {f"w{i:02}:pool": {"ts": 1000} for i in range(60)}
+        state["isolated_positions"] = {f"i{i:02}:pool": {} for i in range(15)}
+        for poll in range(70):
+            brain.tracking_priority(state, now=2000 + poll)
+            state = json.loads(json.dumps(state))
+        history = state["tracking_coverage"]["allocation_history"]
+        self.assertEqual(len(history), 64)
+        self.assertEqual(history[0]["ts"], 2006)
+        self.assertEqual(history[-1]["ts"], 2069)
+        self.assertEqual(history[-1]["requested_contracts"],
+                         state["tracking_coverage"]["requested_contracts"])
+        self.assertEqual(history[-1]["allocation"]["radar"], 7)
+        self.assertEqual(history[-1]["allocation"]["isolated"], 1)
+        self.assertNotIn("allocation_history", history[-1])
+
     def test_pool_selection_keeps_exact_holding_and_liquid_discovery_pool(self):
         def pair(token, pool, liquidity):
             return {"baseToken": {"address": token}, "pairAddress": pool,

@@ -685,7 +685,7 @@ def tracking_priority(state, now=None):
                                  and x["address"] not in chosen_watches
                                  and x["address"] not in cases))[:spare - len(cases)]
     selected += signals + cases
-    state["tracking_coverage"] = {
+    coverage = {
         "pending_watch_contracts": len(watches),
         "selected_watch_contracts": chosen_watches,
         "watch_cursor": state["watch_cursor"],
@@ -702,6 +702,14 @@ def tracking_priority(state, now=None):
                        "cases": len(cases), "unused": 8 - len(selected)},
         "requested_contracts": selected,
     }
+    # Persist a bounded per-poll allocation journal inside tracking metadata.
+    # This is request evidence, not proof of quotes or fills.
+    previous_coverage = state.get("tracking_coverage", {})
+    journal = previous_coverage.get("allocation_history", [])
+    if not isinstance(journal, list):
+        journal = []
+    coverage["allocation_history"] = (journal + [{"ts": now, **coverage}])[-64:]
+    state["tracking_coverage"] = coverage
     return selected
 
 
