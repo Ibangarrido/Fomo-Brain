@@ -632,28 +632,62 @@ def step(state, samples, now=None):
 
 
 def tracking_priority(state, now=None):
-    """Holdings first, then signals, with reserved rotating rejected-token slots."""
+    """Allocate eight tracked contracts: active first, rotating radar, one isolated.
+
+    The normal 3-active + 4-radar + 1-isolated allocation lends unused slots
+    to the radar. Isolated holdings never enter the signal fallback. If an
+    anomalous state has more than three active contracts, protect active
+    holdings first and explicitly report any overflow beyond the hard cap.
+    Cursors advance on selection (not quote success), independently.
+    """
     now = time.time() if now is None else now
-    held = list(dict.fromkeys(k.split(":", 1)[0] for k in
-                              list(state["positions"]) + list(state.get("isolated_positions", {}))))
-    recent = sorted((v[-1] for v in state["history"].values() if v and gate(v[-1]) is None),
-                    key=lambda s: s["ts"], reverse=True)
+    budget = 8
+    active = list(dict.fromkeys(k.split(":", 1)[0] for k in state["positions"]))
+    active_set = set(active)
+    isolated = sorted({k.split(":", 1)[0] for k in state.get("isolated_positions", {})
+                       if k.split(":", 1)[0] not in active_set})
+    held = active_set | set(isolated)
+    selected_active = active[:budget]
+    remaining = budget - len(selected_active)
+
+    def rotate(items, cursor_key, capacity):
+        if not items:
+            state[cursor_key] = 0
+            return []
+        cursor = state.get(cursor_key, 0) % len(items)
+        chosen = (items[cursor:] + items[:cursor])[:capacity]
+        state[cursor_key] = (cursor + len(chosen)) % len(items)
+        return chosen
+
+    chosen_isolated = rotate(isolated, "isolated_cursor", min(1, remaining))
     watches = sorted({k.split(":", 1)[0] for k, w in state.get("watchlist", {}).items()
                       if 0 <= now - w["ts"] <= 86400 and not w.get("anomaly_seen")
                       and k.split(":", 1)[0] not in held})
-    cursor = state.get("watch_cursor", 0)
-    rotating = (watches[cursor % len(watches):] + watches[:cursor % len(watches)]) if watches else []
-    watch_slots = min(2, len(rotating), max(0, 8 - len(held)))
-    chosen_watches = rotating[:watch_slots]
-    state["watch_cursor"] = (cursor + watch_slots) % len(watches) if watches else 0
-    cases = [a for a in CASE_STUDY_ADDRESSES if a not in held and a not in chosen_watches][:2]
-    signal_slots = max(0, 8 - len(held) - watch_slots - len(cases))
+    chosen_watches = rotate(watches, "watch_cursor", remaining - len(chosen_isolated))
+    selected = selected_active + chosen_watches + chosen_isolated
+
+    # Only genuinely unused capacity goes to legacy case studies/signals.
+    recent = sorted((v[-1] for v in state["history"].values() if v and gate(v[-1]) is None),
+                    key=lambda s: s["ts"], reverse=True)
+    spare = budget - len(selected)
+    cases = [a for a in CASE_STUDY_ADDRESSES if a not in held and a not in selected][:spare]
+    excluded = held | set(selected) | set(cases)
     signals = list(dict.fromkeys(x["address"] for x in recent
-                                if x["address"] not in held + chosen_watches + cases))[:signal_slots]
-    selected = (held + chosen_watches + signals + cases)[:8]
-    state["tracking_coverage"] = {"pending_watch_contracts": len(watches),
-        "selected_watch_contracts": chosen_watches, "requested_contracts": selected,
-        "watch_cursor": state["watch_cursor"]}
+                                if x["address"] not in excluded))[:spare - len(cases)]
+    selected += signals + cases
+    state["tracking_coverage"] = {
+        "pending_watch_contracts": len(watches),
+        "selected_watch_contracts": chosen_watches,
+        "pending_isolated_contracts": len(isolated),
+        "selected_isolated_contracts": chosen_isolated,
+        "pending_active_contracts": len(active),
+        "selected_active_contracts": selected_active,
+        "active_contracts_over_normal_limit": max(0, len(active) - MAX_POSITIONS),
+        "unselected_active_contracts": active[budget:],
+        "requested_contracts": selected,
+        "watch_cursor": state["watch_cursor"],
+        "isolated_cursor": state["isolated_cursor"],
+    }
     return selected
 
 
