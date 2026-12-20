@@ -1,0 +1,55 @@
+name: PAPER2 Muse 312 read-only shadow
+on:
+  push:
+    branches: [experimental/muse-312-validation]
+    paths:
+      - experiments/muse312/radar_431_stage.json
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  shadow:
+    if: github.repository == 'Ibangarrido/Fomo-Brain' && github.ref == 'refs/heads/experimental/muse-312-validation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/muse312
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify exact archived state and predecessor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python radar_431_restore.py
+      - name: Offline regressions on exact archive
+        env:
+          SHADOW_SOURCE_ZIP: radar-shadow-input/source.zip
+        run: python -m unittest -v test_radar_431_shadow.py test_audit.py
+      - name: Seven public quote polls, never run PAPER2 engine
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          config = json.load(open("radar_431_stage.json"))
+          args = [sys.executable, "radar_431_shadow.py", "--source", "radar-shadow-input/source.zip",
+                  "--stage", str(config["stage"]), "--out", "radar-shadow-output/shadow_report.json"]
+          if config["stage"] > 1:
+              args += ["--previous", "radar-shadow-input/previous.json", "--previous-sha", config["previous_sha"]]
+          subprocess.run(args, check=True)
+          PY
+      - name: Upload shadow report only (never production ledger)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper2-radar-431-shadow-${{ github.run_id }}
+          path: experiments/muse312/radar-shadow-output/shadow_report.json
+          if-no-files-found: warn
+          retention-days: 30
+
