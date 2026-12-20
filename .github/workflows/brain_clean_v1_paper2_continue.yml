@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 03f35d3df9290dec0531e92f61c076cd18a4a9dd
+          ref: 0142b54dba2faeebee7503edab9d02a0fe2c789d
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -80,7 +80,7 @@ jobs:
           done
           python -m unittest -v test_paper2_stranded_positions.py
       - name: PAPER2 offline regression
-        run: python -m unittest -v test_brain_clean_v1_paper2.py
+        run: python -m unittest -v test_brain_clean_v1_paper2.py test_paper2_exit_priority.py
       - name: Select existing PAPER2 artifact, never silently initialize
         id: source
         env:
@@ -218,7 +218,7 @@ jobs:
           PAPER2_BOOTSTRAP_RUN: ${{ steps.source.outputs.source_run }}
           PAPER2_SOURCE_WORKFLOW: ${{ steps.source.outputs.source_workflow }}
           PYTHONUNBUFFERED: '1'
-          PAPER2_ENGINE_SHA: 03f35d3df9290dec0531e92f61c076cd18a4a9dd
+          PAPER2_ENGINE_SHA: 0142b54dba2faeebee7503edab9d02a0fe2c789d
         run: |
           test "$(git rev-parse HEAD)" = "$PAPER2_ENGINE_SHA"
           python - <<'PY'
