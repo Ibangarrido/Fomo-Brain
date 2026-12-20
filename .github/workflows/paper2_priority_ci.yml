@@ -1,0 +1,43 @@
+name: PAPER2 priority and continuity regression
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/brain_clean_v1_paper2_continue.yml'
+      - '.github/workflows/paper2_priority_ci.yml'
+      - 'experiments/continuity_shadow/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s experiments/continuity_shadow -v
+      - uses: actions/checkout@v4
+        with:
+          ref: 0142b54dba2faeebee7503edab9d02a0fe2c789d
+          path: pinned-engine
+          persist-credentials: false
+      - name: Validate exact launcher pin and new regression
+        run: |
+          grep -F '0142b54dba2faeebee7503edab9d02a0fe2c789d' .github/workflows/brain_clean_v1_paper2_continue.yml
+          test "$(git -C pinned-engine rev-parse HEAD)" = '0142b54dba2faeebee7503edab9d02a0fe2c789d'
+      - name: Restore exact PAPER2 quarantine overlay (code only)
+        working-directory: pinned-engine
+        env:
+          PATCH_SHA: 943297a84015ae3c752893781d144d7b0a789303
+        run: |
+          set -euo pipefail
+          for file in paper2_stranded_positions.py brain_clean_v1_paper2_run.py test_paper2_stranded_positions.py; do
+            curl --fail --location --silent --show-error --retry 3 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${PATCH_SHA}/${file}" -o "${file}"
+          done
+      - name: Offline engine regression (no portfolio or market requests)
+        working-directory: pinned-engine
+        run: python -m unittest -v test_paper2_exit_priority test_brain_clean_v1 test_brain_clean_v1_paper2 test_paper2_stranded_positions test_clean_v1_artifact_audit test_clean_v1_shadow test_clean_v1_restore
