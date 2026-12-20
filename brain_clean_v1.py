@@ -78,12 +78,12 @@ def save_json(path, obj):
     os.replace(temp, path)
 
 
-def discover_recent_addresses(limit=8):
+def discover_recent_addresses(limit=8, timeout=8):
     """Bounded public token-profile discovery; never bypasses trade gates."""
     url = "https://api.dexscreener.com/token-profiles/latest/v1"
     req = urllib.request.Request(url, headers={"User-Agent": "BrainCleanV1/1.0"})
     try:
-        with urllib.request.urlopen(req, timeout=8) as response:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             profiles = json.load(response)
         if not isinstance(profiles, list):
             return []
@@ -108,29 +108,39 @@ def fetch_pairs(queries=SEARCHES, tracked_addresses=()):
         req = urllib.request.Request(url, headers={"User-Agent": "BrainCleanV1/1.0"})
         with urllib.request.urlopen(req, timeout=min(timeout, remaining)) as response:
             return json.load(response)
-    # New discovery and open holdings receive the budget before broad searches.
-    tracked_set = set(list(dict.fromkeys(tracked_addresses))[:8])
-    recent_addresses = discover_recent_addresses()
-    for address in list(dict.fromkeys(list(dict.fromkeys(tracked_addresses))[:8] + recent_addresses))[:16]:
-        if time.monotonic() >= deadline:
-            break
-        if not address or not address.isalnum():
-            continue
-        url = "https://api.dexscreener.com/token-pairs/v1/solana/" + address
-        try:
-            tracked = request_json(url, 8)
-            if not isinstance(tracked, list):
+    # Tracked addresses (active PAPER positions first) must be requested
+    # before even the profile-discovery HTTP request.
+    tracked = list(dict.fromkeys(tracked_addresses))[:8]
+    tracked_set = set(tracked)
+
+    def fetch_addresses(addresses):
+        for address in addresses:
+            if time.monotonic() >= deadline:
+                return
+            if not address or not address.isalnum():
                 continue
-            for pair in tracked:
-                if not isinstance(pair, dict) or pair.get("chainId") != "solana":
+            url = "https://api.dexscreener.com/token-pairs/v1/solana/" + address
+            try:
+                payload = request_json(url, 8)
+                if not isinstance(payload, list):
                     continue
-                token = (pair.get("baseToken") or {}).get("address")
-                pool = pair.get("pairAddress")
-                if token == address and pool:
-                    pairs[token + ":" + pool] = {**pair, "_clean_source": "tracked" if address in tracked_set else "recent_profile"}
-        except (OSError, ValueError, KeyError) as exc:
-            print("TRACKED_SOURCE_ERROR", address[:12], str(exc)[:100], flush=True)
-        time.sleep(0.35)
+                for pair in payload:
+                    if not isinstance(pair, dict) or pair.get("chainId") != "solana":
+                        continue
+                    token = (pair.get("baseToken") or {}).get("address")
+                    pool = pair.get("pairAddress")
+                    if token == address and pool:
+                        pairs[token + ":" + pool] = {**pair, "_clean_source": "tracked" if address in tracked_set else "recent_profile"}
+            except (OSError, ValueError, KeyError) as exc:
+                print("TRACKED_SOURCE_ERROR", address[:12], str(exc)[:100], flush=True)
+            time.sleep(0.35)
+
+    fetch_addresses(tracked)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return list(pairs.values())
+    recent_addresses = discover_recent_addresses(timeout=min(8, remaining))
+    fetch_addresses([a for a in dict.fromkeys(recent_addresses) if a not in tracked_set][:8])
     for query in queries:
         if time.monotonic() >= deadline:
             print("FETCH_BUDGET_EXHAUSTED", flush=True)
@@ -466,6 +476,14 @@ def step(state, samples, now=None):
                                     "exit_reason": "stop_15pct" if move <= -0.15 else "target_25pct"})
             del state["positions"][key]
             counts["paper_exit"] += 1
+    # Do not increase exposure while an active holding lacks usable exit
+    # observations. Still process all existing exits and research candidates.
+    exit_coverage_degraded = state.get("portfolio_id") == "clean-v1-paper-2" and any(
+        counts[name] for name in ("position_invalid_timestamp_hold",
+        "shadow_stale_observation_ignored", "position_unpriced_hold",
+        "position_low_liquidity_hold", "position_stale_quote_hold"))
+    if exit_coverage_degraded:
+        counts["paper2_exit_coverage_degraded"] += 1
     state.setdefault("watchlist", {})
     state.setdefault("outcomes", [])
     for s in samples:
@@ -569,6 +587,8 @@ def step(state, samples, now=None):
             reason = "same_symbol_exposure_open"
         if not reason and len(state["positions"]) >= MAX_POSITIONS:
             reason = "max_3_positions"
+        if not reason and exit_coverage_degraded:
+            reason = "paper2_active_exit_coverage_degraded"
         if not reason and state["cash"] < MAX_ENTRY:
             reason = "insufficient_cash"
         if reason:
@@ -634,26 +654,42 @@ def step(state, samples, now=None):
 def tracking_priority(state, now=None):
     """Holdings first, then signals, with reserved rotating rejected-token slots."""
     now = time.time() if now is None else now
-    held = list(dict.fromkeys(k.split(":", 1)[0] for k in
-                              list(state["positions"]) + list(state.get("isolated_positions", {}))))
+    active = list(dict.fromkeys(k.split(":", 1)[0] for k in state["positions"]))
+    isolated = sorted({k.split(":", 1)[0] for k in state.get("isolated_positions", {})
+                       if k.split(":", 1)[0] not in active})
+    all_held = active + isolated
+    if state.get("portfolio_id") == "clean-v1-paper-2":
+        # Isolated cost is not an active position: rotate two audit slots,
+        # ensuring the current positions and discovery retain capacity.
+        slots = min(2, len(isolated), max(0, 8 - len(active)))
+        cursor = state.get("isolated_tracking_cursor", 0) % len(isolated) if isolated else 0
+        selected_isolated = (isolated[cursor:] + isolated[:cursor])[:slots]
+        state["isolated_tracking_cursor"] = (cursor + slots) % len(isolated) if isolated else 0
+        held = active + selected_isolated
+    else:
+        held = list(dict.fromkeys(k.split(":", 1)[0] for k in
+                                  list(state["positions"]) + list(state.get("isolated_positions", {}))))
+        selected_isolated = [a for a in held if a not in active]
     recent = sorted((v[-1] for v in state["history"].values() if v and gate(v[-1]) is None),
                     key=lambda s: s["ts"], reverse=True)
     watches = sorted({k.split(":", 1)[0] for k, w in state.get("watchlist", {}).items()
                       if 0 <= now - w["ts"] <= 86400 and not w.get("anomaly_seen")
-                      and k.split(":", 1)[0] not in held})
+                      and k.split(":", 1)[0] not in all_held})
     cursor = state.get("watch_cursor", 0)
     rotating = (watches[cursor % len(watches):] + watches[:cursor % len(watches)]) if watches else []
     watch_slots = min(2, len(rotating), max(0, 8 - len(held)))
     chosen_watches = rotating[:watch_slots]
     state["watch_cursor"] = (cursor + watch_slots) % len(watches) if watches else 0
-    cases = [a for a in CASE_STUDY_ADDRESSES if a not in held and a not in chosen_watches][:2]
+    cases = [a for a in CASE_STUDY_ADDRESSES if a not in all_held and a not in chosen_watches][:2]
     signal_slots = max(0, 8 - len(held) - watch_slots - len(cases))
     signals = list(dict.fromkeys(x["address"] for x in recent
-                                if x["address"] not in held + chosen_watches + cases))[:signal_slots]
+                                if x["address"] not in all_held + chosen_watches + cases))[:signal_slots]
     selected = (held + chosen_watches + signals + cases)[:8]
     state["tracking_coverage"] = {"pending_watch_contracts": len(watches),
         "selected_watch_contracts": chosen_watches, "requested_contracts": selected,
-        "watch_cursor": state["watch_cursor"]}
+        "watch_cursor": state["watch_cursor"],
+        "active_contracts": active, "isolated_contracts_total": len(isolated),
+        "selected_isolated_contracts": selected_isolated[:max(0, 8-len(active))]}
     return selected
 
 
