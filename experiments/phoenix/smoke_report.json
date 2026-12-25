@@ -1,0 +1,73 @@
+{
+  "mode": "OBSERVATION_ONLY",
+  "window_start": 1798196432.3890705,
+  "window_end": 1798196458.701859,
+  "window_seconds": 26.312788486480713,
+  "sources": {
+    "pumpdev": {
+      "covered_seconds": 10.16,
+      "transport_coverage": 0.38611482997228963,
+      "max_transport_blind_s": 10.508352756500244,
+      "max_birth_silence_s": 6.2823591232299805,
+      "distinct_mints": 11,
+      "unique_birth_identities": 11,
+      "duplicate_birth_frames": 0,
+      "conflicting_mints": [],
+      "unknown_quote": 0,
+      "unknown_provider_timestamp": 11,
+      "clock_faults": 0,
+      "counts": {
+        "connecting": 1,
+        "connected": 1,
+        "subscription_sent": 1,
+        "control": 3,
+        "pong": 2,
+        "birth": 11,
+        "disconnect": 1
+      },
+      "fraction_of_observed_union": 1.0
+    },
+    "pumpportal": {
+      "covered_seconds": 10.234,
+      "transport_coverage": 0.3889257054987778,
+      "max_transport_blind_s": 9.888577222824097,
+      "max_birth_silence_s": 7.206092834472656,
+      "distinct_mints": 7,
+      "unique_birth_identities": 7,
+      "duplicate_birth_frames": 0,
+      "conflicting_mints": [],
+      "unknown_quote": 7,
+      "unknown_provider_timestamp": 7,
+      "clock_faults": 0,
+      "counts": {
+        "connecting": 1,
+        "connected": 1,
+        "subscription_sent": 1,
+        "control": 1,
+        "pong": 2,
+        "birth": 7,
+        "disconnect": 1
+      },
+      "fraction_of_observed_union": 0.6363636363636364
+    }
+  },
+  "observed_union": 11,
+  "observed_intersection": 7,
+  "conflicting_mints": [],
+  "hash_chain_ok": true,
+  "head_digest": "02cdbafda1bac04b9d6659be231cc37896705ae73f7070ceb93a338e0e919cbc",
+  "phase0_pass": false,
+  "not_proven": [
+    "all_market_births",
+    "early_quotes",
+    "protection",
+    "profitability"
+  ],
+  "reasons": [
+    "window_under_24h",
+    "pumpdev:coverage_under_95pct",
+    "pumpdev:insufficient_birth_feed_evidence",
+    "pumpportal:coverage_under_95pct",
+    "pumpportal:insufficient_birth_feed_evidence"
+  ]
+}
