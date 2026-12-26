@@ -1,0 +1,31 @@
+{
+  "source_zip_sha256": "6a42c5441e9cba5799a123ae0e3919275971a183b06548dfb7b99b05d4e320b0",
+  "source_run": 418,
+  "position": {
+    "key": "2ZdKQhiUjA3oT1d1C8WmsENdfor7k4faPtf2T3SFpump:Ho7ofz2Ld6aM4Jya47Xy4wQsNiqz9f8TSV7kgv2JHCMM",
+    "symbol": "BRO",
+    "cost": 10.0,
+    "entry_at": "2026-12-24T01:02:21.130029+00:00",
+    "entry_cap": 121860.0,
+    "entry_price": 0.000122,
+    "entry_quote_ts": 1798074141.1284819,
+    "entry_liquidity_usd": 23155.64,
+    "units": 81147.54098360657
+  },
+  "first_low_liquidity": {
+    "ts": 1798094661.9743085,
+    "liquidity_usd": 9794.25
+  },
+  "prior_quote": {
+    "ts": 1798094940.503041,
+    "price": 2.269e-05,
+    "liquidity_usd": null
+  },
+  "recovery_quote": {
+    "ts": 1798094980.3054683,
+    "price": 2.296e-05,
+    "liquidity_usd": 10037.56
+  },
+  "legacy_proceeds_eur": 1.844516065573771,
+  "note": "Exact entry, prior price/time, first low-liquidity observation and recovery quote from closed row. Prior price and first low-liquidity amount were NOT simultaneously recorded; replay assigns the observed first low amount to prior quote as an explicit scenario, not an exact tick reconstruction. Other sample fields synthetic."
+}

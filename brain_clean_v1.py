@@ -386,6 +386,49 @@ def step(state, samples, now=None):
                 s["ts"] < audit.get("last_observed_ts", float("-inf")):
             counts["shadow_stale_observation_ignored"] += 1
             continue
+        # PAPER2 experiment: the entry liquidity floor is not a stop trigger veto.
+        # With a valid observed price and insufficient pool liquidity, record the
+        # first observed breach as censored, not a fill. Aggregate USD liquidity
+        # alone cannot establish reserves, a route, price impact or slippage.
+        # Keep the cost basis isolated and never credit cash on a later recovery.
+        if (state.get("portfolio_id") == "clean-v1-paper-2" and s is not None
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                        and math.isfinite(v) for v in
+                        (s.get("price"), s.get("liquidity"), pos.get("entry_price")))
+                and s["price"] > 0 and pos["entry_price"] > 0
+                and 0 <= s["liquidity"] < MIN_LIQ
+                and s["price"] / pos["entry_price"] <= .85):
+            prior = state["history"].get(key) or []
+            if ((prior and s["ts"] <= prior[-1]["ts"])
+                    or s["ts"] <= audit.get("last_observed_ts", float("-inf"))
+                    or s["ts"] <= pos.get("entry_quote_ts", float("-inf"))):
+                counts["position_stale_quote_hold"] += 1
+                continue
+            if key in state.get("isolated_positions", {}):
+                raise ValueError("PAPER2 stop isolation collision: " + key)
+            move = s["price"] / pos["entry_price"] - 1
+            censor = {
+                "status": "CENSORED_NOT_SOLD",
+                "reason": "STOP_BREACHED_LOW_LIQUIDITY_ROUTE_UNKNOWN",
+                "quote_ts": s["ts"], "price_usd": s["price"],
+                "liquidity_usd": s["liquidity"],
+                "observed_move_pct": move * 100,
+                "stop_threshold_pct": -15.0,
+                "stop_overshoot_pct": max(0, -move - .15) * 100,
+                "route_status": "UNVERIFIED", "execution_verified": False,
+                "provider_freshness_verified": False,
+                "simulated_proceeds_eur": None, "realizable_proceeds_eur": None,
+                "price_impact_pct": None, "slippage_pct": None,
+            }
+            state.setdefault("isolated_positions", {})[key] = {
+                **pos, "isolation_status": "CENSORED_STOP_NOT_SOLD",
+                "realizable_value_eur": None, "censored_stop": censor,
+            }
+            del state["positions"][key]
+            counts["paper2_stop_censored_low_liquidity"] += 1
+            decisions.append({"key": key, "symbol": pos.get("symbol"),
+                              "decision": "PAPER2_STOP_CENSORED", **censor})
+            continue
         if s is None or not s["price"] or not s["liquidity"]:
             audit = pos.setdefault("shadow_exit_audit", {})
             audit["quote_status"] = "MISSING_OR_INVALID"
@@ -481,7 +524,8 @@ def step(state, samples, now=None):
     exit_coverage_degraded = state.get("portfolio_id") == "clean-v1-paper-2" and any(
         counts[name] for name in ("position_invalid_timestamp_hold",
         "shadow_stale_observation_ignored", "position_unpriced_hold",
-        "position_low_liquidity_hold", "position_stale_quote_hold"))
+        "position_low_liquidity_hold", "position_stale_quote_hold",
+        "paper2_stop_censored_low_liquidity"))
     if exit_coverage_degraded:
         counts["paper2_exit_coverage_degraded"] += 1
     state.setdefault("watchlist", {})
@@ -797,6 +841,8 @@ def learning_summary(state):
                and x["previous_quote_price"] > 0
                and isinstance(x.get("quote_gap_seconds"), (int, float))
                and isinstance(x.get("quote_jump_pct"), (int, float))]
+    censored = [p["censored_stop"] for p in state.get("isolated_positions", {}).values()
+                if "censored_stop" in p]
     return {"scope": "retained_v2_observations_only; repeated contracts are not independent trials",
             "automatic_rule_changes": False,
             "by_rejection_reason": {reason: {k: len(v) if isinstance(v, set) else v
@@ -806,6 +852,11 @@ def learning_summary(state):
             "worst_paper_trade_eur": min((x.get("pnl_eur", 0) for x in closed), default=None),
             "stop_overshoot_audit": {
                 "stop_exits": len(stops),
+                **({"censored_low_liquidity_stops": len(censored),
+                    "observed_stop_events_including_censored": len(stops) + len(censored),
+                    "excessive_stop_events_including_censored": len(excessive) + sum(
+                        x["observed_move_pct"] < -20 for x in censored)}
+                   if state.get("portfolio_id") == "clean-v1-paper-2" else {}),
                 "excessive_stops_below_minus_20pct": len(excessive),
                 "excessive_stops_with_prior_quote_audit": len(audited),
                 "excessive_stops_missing_prior_quote_audit": len(excessive) - len(audited),
@@ -978,7 +1029,8 @@ def main():
     save_json(STATE_FILE, state)
     report["isolated_positions"] = [{"key": k, "symbol": p.get("symbol"),
         "status": p.get("isolation_status"), "route_status": "UNVERIFIED",
-        "realizable_value_eur": None, "monitoring": p.get("monitoring_audit", {})}
+        "realizable_value_eur": None, "monitoring": p.get("monitoring_audit", {}),
+        **({"censored_stop": p["censored_stop"]} if "censored_stop" in p else {})}
         for k, p in state.get("isolated_positions", {}).items()]
     from clean_v1_artifact_audit import audit_isolated_ledger
     report["isolated_coverage_audit"] = audit_isolated_ledger(state)
