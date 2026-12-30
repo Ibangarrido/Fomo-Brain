@@ -54,3 +54,26 @@ GET de Raydium sin wallet; tamaño en lamports meramente hipotético, no EUR ni 
    comprobables; stop sometido a prueba de caída y hueco con cotización independiente.
 5. Mapear 42 criterios congelados de Collector Shadow; no sustituirlos por esta suite.
 6. Autorización explícita de Iban en otro momento; esta versión nunca habilita entradas.
+
+## Extensión Muse congelada (rama experimental/brain-6.3.3-muse-frozen)
+El commit d6124076e74083c8f8f5b7b20cada9e7fe682b37 fija los umbrales
+antes del replay y de las nuevas pruebas. Son decisiones de Chap propuestas para
+Muse; no equivalen a su aprobación. El CLI rechaza cualquier captura de más de
+3600 segundos hasta que la puerta independiente esté acreditada.
+```sh
+python shadow.py --replay /ruta/6.3.2/evidence/live_sample --out replay_nuevo
+python muse_audit.py replay_nuevo --out replay_audit.json
+python exit_replay.py /ruta/PAPER2-422.zip --out exit_replay.json
+BRAIN632_SAMPLE=/ruta/6.3.2/evidence/live_sample BRAIN422_ZIP=/ruta/PAPER2-422.zip python -m unittest -v test_shadow test_muse
+```
+El auditor comprueba toda la cadena y el tamaño declarado, calcula latencias
+P50/P95/P99 por fuente (sin timestamp se censura), discordancias explicadas
+sin atribuir causas inventadas y proyección conservadora de disco por tiempo
+común. Sin enumeración independiente de nacimientos no existe cobertura
+demostrada; no se implementa una estimación a partir de la unión de las fuentes.
+Replay de #422 usa únicamente observaciones archivadas dentro de cada posición,
+no interpola huecos ni convierte precio indicativo a ejecución. No modifica
+el ZIP. El guard conserva el stop indicativo al faltar liquidez incluso a cero.
+Transacción de versión no soportada: una consulta acotada, después censura.
+La batería anterior 42/42 no está disponible en este paquete; no sustituir por
+los nuevos tests. Las pruebas nuevas de esta rama son locales, no CI.

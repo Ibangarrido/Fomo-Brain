@@ -22,6 +22,13 @@ def rpc(method,params):
     except urllib.error.HTTPError as e:return {"status":"UNKNOWN","http_status":e.code,"retry_after":e.headers.get("Retry-After")}
     except (OSError,ValueError,TypeError) as e:return {"status":"UNKNOWN","reason":type(e).__name__}
 
+def transaction_observation(signature):
+    """One bounded lookup, no version escalation or retries. Unsupported is censored."""
+    if not isinstance(signature,str) or not signature:raise ValueError("invalid signature")
+    r=rpc("getTransaction",[signature,{"encoding":"json","commitment":"finalized","maxSupportedTransactionVersion":0}])
+    return {"signature":signature,"status": "OBSERVATION_ONLY" if r.get("status")=="OBSERVATION_ONLY" else "CENSORED",
+            "evidence":r,"execution_verified":False,"entry_authorized":False}
+
 def probe(mint,amount):
     out={"mint":mint,"started_at":time.time(),"entry_authorized":False,"holders_verified":False,
          "authorities_verified":False,"execution_verified":False,"observations":{}}

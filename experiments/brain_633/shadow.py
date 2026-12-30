@@ -94,11 +94,13 @@ class Collector:
             if x.get("txType")=="create" and all(isinstance(x.get(k),str) and x[k] for k in ("mint","signature")):
                 if s not in self.opened: self.stats["pre_ack"]+=1;return
                 self.event(s,{"kind":"create_notice","mint":x["mint"],"signature":x["signature"]},t)
+            elif "message" not in x:self.stats["portal_unrecognized"]+=1
             return
         if x.get("id")==1:
             if type(x.get("result")) is not int:raise ValueError("subscription rejected")
             self.ack(s,t);return
-        if x.get("method")!="logsNotification":return
+        if x.get("method")!="logsNotification":
+            self.stats["solana_unrecognized"]+=1;return
         if s not in self.opened: self.stats["pre_ack"]+=1;return
         try:
             r=x["params"]["result"]; v=r["value"]; sig=v["signature"]; logs=v["logs"];slot=r["context"]["slot"]
@@ -172,6 +174,7 @@ def replay(src,out):
     return c.finish("historical replay; source ends unequal","historical_6.3.2")
 
 async def live(out,seconds,max_mib=512):
+    if not 1<=seconds<=3600:raise ValueError("long run locked until independently audited short gate passes")
     start=time.time(); mono_start=time.monotonic(); deadline=mono_start+seconds
     def clock():return start+time.monotonic()-mono_start
     c=Collector(out,start,start+seconds,total=max_mib*1024**2)
@@ -190,6 +193,7 @@ async def live(out,seconds,max_mib=512):
                             try:
                                 raw=await asyncio.wait_for(ws.recv(),min(3,max(.01,deadline-time.monotonic())))
                             except asyncio.TimeoutError:
+                                c.stats[s+"_read_timeout"]+=1
                                 if time.monotonic()>=deadline:break
                                 pong=await ws.ping()
                                 await asyncio.wait_for(pong,min(3,max(.01,deadline-time.monotonic())))
@@ -243,7 +247,10 @@ async def live(out,seconds,max_mib=512):
                         c.stats[s+"_queued_unprocessed"]+=queue.qsize()
             except (OSError,ValueError,asyncio.TimeoutError,websockets.exceptions.WebSocketException) as exc:
                 c.stats[s+"_reconnects"]+=1
-                c.disconnect(s,c.last.get(s,clock()),type(exc).__name__)
+                status=getattr(getattr(exc,"response",None),"status_code",None)
+                if status==429:c.stats[s+"_http_429"]+=1
+                c.disconnect(s,c.last.get(s,clock()),type(exc).__name__+(" HTTP "+str(status) if status else ""))
+                if status==429:delay=max(delay,30)
                 await asyncio.sleep(min(delay,max(0,deadline-time.monotonic())))
                 delay=min(30,delay*2)
             finally:
@@ -266,7 +273,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(); p.add_argument("--out",type=Path,required=True)
     g=p.add_mutually_exclusive_group(required=True);g.add_argument("--replay",type=Path);g.add_argument("--seconds",type=int);p.add_argument("--max-mib",type=int,default=512)
     a=p.parse_args()
-    if a.seconds is not None and not 1<=a.seconds<=86400:p.error("seconds 1..86400")
+    if a.seconds is not None and not 1<=a.seconds<=3600:p.error("seconds 1..3600; long run locked")
     if not 4<=a.max_mib<=8192:p.error("max-mib 4..8192")
     r=replay(a.replay,a.out) if a.replay else asyncio.run(live(a.out,a.seconds,a.max_mib))
     print(json.dumps({k:v for k,v in r.items() if k!="birth_rows"},indent=2))

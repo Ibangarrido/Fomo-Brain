@@ -14,7 +14,7 @@ def assess(position, quote, now, max_age=120, stop_bps=1500):
     if not all(integer(position.get(k)) for k in ("quantity_raw","cost_raw")):
         result["reasons"].append("invalid_position");return result
     mark=quote.get("indicative_out_raw")
-    if integer(mark) and mark*10000<=position["cost_raw"]*(10000-stop_bps):
+    if type(mark) is int and mark>=0 and mark*10000<=position["cost_raw"]*(10000-stop_bps):
         result["stop_state"]="STOP_INDICATIVE_PENDING"
     try:
         age=Decimal(str(now))-Decimal(str(quote.get("observed_at")))
@@ -35,7 +35,7 @@ def assess(position, quote, now, max_age=120, stop_bps=1500):
     if result["reasons"]:return result
     net=max(0,quote["minimum_out_raw"]-quote["cost_raw"])
     result["net_quote_raw"]=net
-    result["stop_state"]="STOP_QUOTE_PENDING" if net*10000<=position["cost_raw"]*(10000-stop_bps) else "NO_STOP_QUOTE_ONLY"
+    result["stop_state"]="STOP_QUOTE_PENDING" if net*10000<=position["cost_raw"]*(10000-stop_bps) else ("STOP_INDICATIVE_PENDING" if result["stop_state"]=="STOP_INDICATIVE_PENDING" else "NO_STOP_QUOTE_ONLY")
     return result
 
 def security_status(rpc_result, status):
