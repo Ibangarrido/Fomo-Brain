@@ -1,0 +1,40 @@
+{
+  "version": "6.3.8",
+  "base_commit": "d2fdd58fdb0e9c5d286ef22126921fd9e1d70a66",
+  "audit_sha256": "d566dee32fd206fc540c8beec5aede9b0f6c4fbf13559096d9bd9be0ef6fdf3c",
+  "parent_freeze_sha256": "fe678ea2b7398b0b91beecacd895beae9ecb86a7ef0ac0ef7e30d23aea4cb204",
+  "paper_only": true,
+  "euros": 0,
+  "entries": 0,
+  "live_authorized": false,
+  "original_tests": {
+    "denominator": 42,
+    "original_archive_sha256": "b8b1bd8af90b7f7eeebf16c68bd164974148e9bf93c3497917367ec0ddb5d444",
+    "accredit_only_original_current_equivalence": true
+  },
+  "concurrency": {
+    "fixture_only": true,
+    "distinct_workers": true,
+    "require_observer_frame_during_exit_cohort": true,
+    "required_stops": 30,
+    "denominator": 30,
+    "real_routes_min": 27
+  },
+  "storage": {
+    "hour_bytes": 22369621,
+    "day_bytes": 536870912,
+    "physical_measure": "st_blocks*512 including directories and temporary files visible at sample, conservative max(logical,allocated); refuse unsafe paths; no borrowing",
+    "hard_quota_required_before_live": true,
+    "sample_interval_ms": 5,
+    "no_delete_to_pass": true
+  },
+  "eur": {
+    "inherit_637": true,
+    "max_age_s": 120,
+    "one_attempt": true,
+    "no_fallback": true,
+    "live_blocked": true
+  },
+  "promotion": false,
+  "operational_score": 5
+}
