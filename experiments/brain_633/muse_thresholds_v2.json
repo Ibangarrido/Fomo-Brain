@@ -1,0 +1,47 @@
+{
+  "version": "6.3.3-muse-1h-24h",
+  "date": "2026-12-30",
+  "source_sha256": "2f67114f2afa943a8ac842fd007c43a209ca9559f9bfd0668efefff3e7e825c5",
+  "predecessor": "d6124076e74083c8f8f5b7b20cada9e7fe682b37",
+  "paper_only": true,
+  "euros": 0,
+  "entries_authorized": false,
+  "short_seconds": 3600,
+  "long_seconds": 86400,
+  "window": "one fixed UTC interval [start,end), anchored to monotonic clock; denominator entire requested interval, not intersection of successful receipts",
+  "min_source_uptime": 0.99,
+  "min_common_transport_fraction": 0.95,
+  "max_gap_s": 300,
+  "max_unexplained_gaps": 0,
+  "discordances_explained_fraction": 1,
+  "max_duplicate_journal_events": 0,
+  "max_queue_dropped": 0,
+  "max_queue_lag_s": 1,
+  "finalized_tolerance_s": 120,
+  "latency_percentiles": [
+    50,
+    95,
+    99
+  ],
+  "latency_pass_threshold": null,
+  "max_projected_journal_bytes_24h": 536870912,
+  "segment_bytes": 4194304,
+  "rotation": "rotate, no deletion; cap censors remaining time",
+  "dedup": "before journal; source+signature+mint for portal, source+signature+log_index for Solana; cross-source births reconciled not merged",
+  "gap": "disconnect, no-frame timeout (pong does not prove event capture), 429, backlog discard, pre-ACK/end or storage failure; log interval and cause; missing cause fails",
+  "independent_denominator": {
+    "method": "independently acquired complete finalized block archive, enumerate successful Pump create events by mint+signature within same fixed event-time window, include boundary finalization grace and independently documented missing slots; never derive denominator from observed stream union",
+    "rpc_quota": "archive unavailable in this environment; zero RPC calls authorized for denominator until a free independent source and quota are documented; completeness unknown, gate fails",
+    "min_coverage": 0.95,
+    "min_births": 20
+  },
+  "exit_replay": {
+    "expected_closed": 105,
+    "stop_bps": 1500,
+    "max_quote_age_s": 120,
+    "execution_verified": false,
+    "blind_luck_censored": true
+  },
+  "legacy_tests_required": 42,
+  "gate": "all criteria conjunctive; missing evidence fails; duration must match 3600 or 86400; no 24h until 1h passes; continuity only, not profitability"
+}
