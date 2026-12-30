@@ -1,0 +1,47 @@
+test_ambiguity (test_adapter.TestAdapter.test_ambiguity) ... ok
+test_api_error (test_adapter.TestAdapter.test_api_error) ... ok
+test_bad_candle (test_adapter.TestAdapter.test_bad_candle) ... ok
+test_bad_price (test_adapter.TestAdapter.test_bad_price) ... ok
+test_book (test_adapter.TestAdapter.test_book) ... ok
+test_book_bad_count (test_adapter.TestAdapter.test_book_bad_count) ... ok
+test_boundary (test_adapter.TestAdapter.test_boundary) ... ok
+test_candidate_exact (test_adapter.TestAdapter.test_candidate_exact) ... ok
+test_candle (test_adapter.TestAdapter.test_candle) ... ok
+test_crossed_book (test_adapter.TestAdapter.test_crossed_book) ... ok
+test_disabled (test_adapter.TestAdapter.test_disabled) ... ok
+test_duplicate_catalogue (test_adapter.TestAdapter.test_duplicate_catalogue) ... ok
+test_duplicate_conflict (test_adapter.TestAdapter.test_duplicate_conflict) ... ok
+test_duplicate_identical (test_adapter.TestAdapter.test_duplicate_identical) ... ok
+test_duplicate_json_key (test_adapter.TestAdapter.test_duplicate_json_key) ... ok
+test_eur_valid (test_adapter.TestAdapter.test_eur_valid) ... ok
+test_excess_trade_rows (test_adapter.TestAdapter.test_excess_trade_rows) ... ok
+test_funding (test_adapter.TestAdapter.test_funding) ... ok
+test_future_only (test_adapter.TestAdapter.test_future_only) ... ok
+test_hash_binding (test_adapter.TestAdapter.test_hash_binding) ... ok
+test_heartbeat (test_adapter.TestAdapter.test_heartbeat) ... ok
+test_invalid_future (test_adapter.TestAdapter.test_invalid_future) ... ok
+test_late_receipt (test_adapter.TestAdapter.test_late_receipt) ... ok
+test_missing_data (test_adapter.TestAdapter.test_missing_data) ... ok
+test_no_lookahead (test_adapter.TestAdapter.test_no_lookahead) ... ok
+test_not_listed (test_adapter.TestAdapter.test_not_listed) ... ok
+test_nullable_ticker (test_adapter.TestAdapter.test_nullable_ticker) ... ok
+test_otc_wrong_type (test_adapter.TestAdapter.test_otc_wrong_type) ... ok
+test_oversized (test_adapter.TestAdapter.test_oversized) ... ok
+test_plan (test_adapter.TestAdapter.test_plan) ... ok
+test_private_blocked (test_adapter.TestAdapter.test_private_blocked) ... ok
+test_rate_limit (test_adapter.TestAdapter.test_rate_limit) ... ok
+test_receipt_not_approved (test_adapter.TestAdapter.test_receipt_not_approved) ... ok
+test_redirect (test_adapter.TestAdapter.test_redirect) ... ok
+test_stale (test_adapter.TestAdapter.test_stale) ... ok
+test_stale_ticker (test_adapter.TestAdapter.test_stale_ticker) ... ok
+test_subscription (test_adapter.TestAdapter.test_subscription) ... ok
+test_ticker (test_adapter.TestAdapter.test_ticker) ... ok
+test_wrong_currency (test_adapter.TestAdapter.test_wrong_currency) ... ok
+test_wrong_pair (test_adapter.TestAdapter.test_wrong_pair) ... ok
+test_ws_trade (test_adapter.TestAdapter.test_ws_trade) ... ok
+test_ws_wrong_channel (test_adapter.TestAdapter.test_ws_wrong_channel) ... ok
+
+----------------------------------------------------------------------
+Ran 42 tests in 0.023s
+
+OK
