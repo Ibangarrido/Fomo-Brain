@@ -53,6 +53,7 @@ class Collector:
         self.stats=Counter()
         self.windows={s:[] for s in S}; self.opened={}
         self.births={}; self.last={}; self.censored=[]
+        self.disconnects={s:[] for s in S}; self.latencies={s:[] for s in S}; self.historical_timeouts=[]
     def record(self, kind, **data):
         self.journal.write(kind,data)
     def ack(self,s,t):
@@ -63,6 +64,7 @@ class Collector:
         if s in self.opened:
             a=self.opened.pop(s); b=min(t,self.end)
             if a<b:self.windows[s].append((a,b))
+        self.disconnects[s].append((t,reason))
         self.record("disconnect",source=s,t=t,reason=reason)
     def unique(self,key):
         h=hashlib.sha256(canonical(key)).digest()
@@ -71,14 +73,18 @@ class Collector:
     def event(self,s,e,t):
         key=(s,e["signature"],e["mint"]) if s=="portal" else (s,e["signature"],e["log_index"])
         if not self.unique(key):
-            self.stats["duplicate_event"]+=1;return
+            self.stats["duplicate_event"]+=1
+            if s=="portal":self.stats["portal_duplicate_notification"]+=1
+            return
         self.stats[s+"_"+e["kind"]]+=1
         if type(e.get("source_ts_unix")) is int:
             lag=t-e["source_ts_unix"]
             if 0<=lag<86400:
+                self.latencies[s].append(lag)
                 self.stats["max_event_receipt_lag_ms"]=max(self.stats["max_event_receipt_lag_ms"],int(lag*1000))
                 self.stats["event_lag_samples"]+=1
                 if lag>120:self.stats["event_lag_gt120s"]+=1
+        self.stats[s+"_quote_"+e.get("quote_asset_status","unknown")]+=1
         self.record("event",source=s,t=t,event=e)
         if e["kind"] in ("create","create_notice"):
             k=(e["mint"],e["signature"])
@@ -94,11 +100,13 @@ class Collector:
             if x.get("txType")=="create" and all(isinstance(x.get(k),str) and x[k] for k in ("mint","signature")):
                 if s not in self.opened: self.stats["pre_ack"]+=1;return
                 self.event(s,{"kind":"create_notice","mint":x["mint"],"signature":x["signature"]},t)
+            else:self.stats["portal_unrecognized"]+=1
             return
         if x.get("id")==1:
             if type(x.get("result")) is not int:raise ValueError("subscription rejected")
             self.ack(s,t);return
-        if x.get("method")!="logsNotification":return
+        if x.get("method")!="logsNotification":
+            self.stats["solana_unrecognized"]+=1;return
         if s not in self.opened: self.stats["pre_ack"]+=1;return
         try:
             r=x["params"]["result"]; v=r["value"]; sig=v["signature"]; logs=v["logs"];slot=r["context"]["slot"]
@@ -142,9 +150,26 @@ class Collector:
             matched[status]+=1
             details.append(dict(mint=mint,signature=sig,receipts=times,status=status,
                 finalized_delay_s=round(times["solana"]-times["portal"],6) if len(times)==2 else None))
+        def percentile(values, p):
+            return sorted(values)[max(0,math.ceil(p*len(values)/100)-1)] if values else None
+        def latency(values):
+            return dict(n=len(values),median=percentile(values,50),p95=percentile(values,95),p99=percentile(values,99))
+        source_gaps={}
+        for s in S:
+            cur=self.start; spans=[]
+            for a,b in self.windows[s]+[(self.end,self.end)]:
+                if a>cur:
+                    causes=[reason for t,reason in self.disconnects[s] if cur<=t<=a]
+                    if cur==self.start and not causes:causes=["initial_no_ack"]
+                    spans.append(dict(start=cur,end=a,causes=causes or (["session_end"] if a==self.end and reason=="duration" else []),censored=True))
+                cur=max(cur,b)
+            source_gaps[s]=spans
         report=dict(version="6.3.3",origin=origin,reason=reason,requested=[self.start,self.end],
             source_windows=self.windows,common_windows=common,common_transport_s=duration,
             common_transport_fraction=duration/(self.end-self.start),
+            source_uptime={s:sum(b-a for a,b in self.windows[s])/(self.end-self.start) for s in S},
+            source_gaps=source_gaps,historical_timeouts=self.historical_timeouts,latency_by_source={s:latency(self.latencies[s]) for s in S},
+            finalized_delay=latency([r["finalized_delay_s"] for r in details if r["status"]=="both" and r["finalized_delay_s"] is not None]),
             gaps=gaps,max_gap_s=max((b-a for a,b in gaps),default=0),
             births=dict(matched),birth_rows=details,independent_denominator=None,
             detection_coverage=None,coverage_proven=False,stats=dict(self.stats),
@@ -168,7 +193,11 @@ def replay(src,out):
     for t,s,r in sorted((utc_seconds(r["utc"]),s,r) for s,rr in rows.items() for r in rr):
         if r["kind"]=="frame":c.frame(s,t,r["data"])
         elif r["kind"] in ("disconnect","end"):c.disconnect(s,t,r["kind"])
-        # old quiet-source timeout is not proof of transport; do not extend.
+        elif r["kind"]=="no_frame_timeout":
+            c.stats[s+"_no_frame_timeout"]+=1
+            g=dict(source=s,start=max(start,t-r["data"].get("seconds",5)),end=t,cause="historical_no_frame_timeout",censored=True)
+            c.historical_timeouts.append(g);c.record("historical_timeout",**g)
+        # Original ACK intervals are historical transport estimates only; timeout intervals separately censored.
     return c.finish("historical replay; source ends unequal","historical_6.3.2")
 
 async def live(out,seconds,max_mib=512):
@@ -191,10 +220,8 @@ async def live(out,seconds,max_mib=512):
                                 raw=await asyncio.wait_for(ws.recv(),min(3,max(.01,deadline-time.monotonic())))
                             except asyncio.TimeoutError:
                                 if time.monotonic()>=deadline:break
-                                pong=await ws.ping()
-                                await asyncio.wait_for(pong,min(3,max(.01,deadline-time.monotonic())))
-                                if s not in c.opened:raise ValueError("ack not received")
-                                item=(clock(),None)
+                                c.stats[s+"_no_frame_timeout"]+=1
+                                raise ValueError("no_frame_timeout")
                             else:
                                 c.stats[s+"_received_bytes"]+=len(raw.encode() if isinstance(raw,str) else raw)
                                 item=(clock(),raw)
@@ -243,7 +270,7 @@ async def live(out,seconds,max_mib=512):
                         c.stats[s+"_queued_unprocessed"]+=queue.qsize()
             except (OSError,ValueError,asyncio.TimeoutError,websockets.exceptions.WebSocketException) as exc:
                 c.stats[s+"_reconnects"]+=1
-                c.disconnect(s,c.last.get(s,clock()),type(exc).__name__)
+                c.disconnect(s,c.last.get(s,clock()),f"{type(exc).__name__}: {str(exc)[:160]}")
                 await asyncio.sleep(min(delay,max(0,deadline-time.monotonic())))
                 delay=min(30,delay*2)
             finally:
@@ -264,9 +291,12 @@ async def live(out,seconds,max_mib=512):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(); p.add_argument("--out",type=Path,required=True)
-    g=p.add_mutually_exclusive_group(required=True);g.add_argument("--replay",type=Path);g.add_argument("--seconds",type=int);p.add_argument("--max-mib",type=int,default=512)
+    g=p.add_mutually_exclusive_group(required=True);g.add_argument("--replay",type=Path);g.add_argument("--seconds",type=int);p.add_argument("--max-mib",type=int,default=512);p.add_argument("--prior-short",type=Path)
     a=p.parse_args()
     if a.seconds is not None and not 1<=a.seconds<=86400:p.error("seconds 1..86400")
     if not 4<=a.max_mib<=8192:p.error("max-mib 4..8192")
+    if a.seconds==86400:
+        from muse_gate import audit
+        if a.prior_short is None or not audit(a.prior_short,1)["passed"]:p.error("24h blocked: exact 1h Muse gate has not passed")
     r=replay(a.replay,a.out) if a.replay else asyncio.run(live(a.out,a.seconds,a.max_mib))
     print(json.dumps({k:v for k,v in r.items() if k!="birth_rows"},indent=2))

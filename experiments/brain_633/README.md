@@ -54,3 +54,32 @@ GET de Raydium sin wallet; tamaño en lamports meramente hipotético, no EUR ni 
    comprobables; stop sometido a prueba de caída y hueco con cotización independiente.
 5. Mapear 42 criterios congelados de Collector Shadow; no sustituirlos por esta suite.
 6. Autorización explícita de Iban en otro momento; esta versión nunca habilita entradas.
+
+## Revisión Muse 30/12/2026 — puerta congelada 1h/24h
+
+Prevalece `muse_thresholds_v2.json`, publicado **antes de las pruebas**, sobre
+los valores previos de transporte. Uptime individual ≥99%, 0 huecos sin causa,
+0 duplicados, discordancias explicadas al 100%, proyección ≤512 MiB/24h;
+la cobertura independiente sigue sin acreditarse. Una desconexión por ausencia
+de frames se registra como hueco; un pong no acredita captura. Los intervalos
+del replay antiguo son aproximaciones de transporte, no uptime validado.
+Los percentiles por fuente faltantes se indican como null; no hay umbral de latencia.
+No se considera aprobada una ventana que no sea live y completa.
+
+```sh
+python -m unittest -v test_shadow test_muse_gate test_exit_replay
+python muse_gate.py /ruta/sesion --phase 1
+python shadow.py --seconds 86400 --prior-short /ruta/sesion_1h --out sesion_24h
+```
+
+El auditor bloquea 24h hasta aprobar cada criterio. Por diseño actual la cobertura
+independiente y el mapeo de los 42 criterios anteriores no pueden aprobarse
+sin una implementación adicional y evidencias. No hay proveedor independiente
+gratuito validado, ni prueba real de 1h en este entorno. El análisis en sombra
+de salidas `exit_replay.py` requiere el ZIP privado exacto PAPER2 #422;
+no lo guarda ni altera en el repositorio. Solo diagnóstico, nunca ejecución.
+
+```sh
+BRAIN632_SAMPLE=/ruta/6.3.2/evidence/live_sample BRAIN422_ARCHIVE=/ruta/PAPER2-422.zip python -m unittest -v test_shadow test_muse_gate test_exit_replay
+python exit_replay.py /ruta/PAPER2-422.zip --out /ruta/replay_422.json
+```
