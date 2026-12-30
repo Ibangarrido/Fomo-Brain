@@ -104,6 +104,36 @@ os.kill(os.getpid(),signal.SIGKILL)
         self.assertEqual(row["common_transport_receipts"],{"solana":False,"portal":True})
         self.assertTrue(row["selected_rpc"])
         self.assertEqual(r["gate"]["birth_denominator"]["discordant_common"],1)
+    def test_live_pipeline_with_fake_websocket_reconnect(self):
+        import asyncio, websockets
+        from observer import live
+        attempts={"solana":0,"portal":0}
+        class Socket:
+            def __init__(self,source,attempt):
+                self.source,self.attempt,self.n=source,attempt,0
+            async def __aenter__(self):return self
+            async def __aexit__(self,*args):return False
+            async def send(self,data):pass
+            async def recv(self):
+                self.n+=1
+                if self.n==1:
+                    return json.dumps({"id":1,"result":7} if self.source=="solana"
+                        else {"message":"successfully subscribed"})
+                if self.n==2:
+                    if self.source=="solana" and self.attempt==1:raise OSError("fixture cable cut")
+                    return json.dumps({"message":"heartbeat"})
+                await asyncio.sleep(10)
+        def connect(url,**kwargs):
+            source="solana" if "solana" in url else "portal";attempts[source]+=1
+            return Socket(source,attempts[source])
+        # Synthetic offset only in this test, frozen configuration remains untouched.
+        with patch.object(websockets,"connect",side_effect=connect),patch("observer.sample_offsets",return_value=[0]),patch("observer.RPC._http",side_effect=AssertionError("network forbidden")):
+            r=asyncio.run(live(self.p/"session",2,preflight=True))
+        self.assertGreaterEqual(attempts["solana"],2)
+        self.assertGreaterEqual(r["stats"]["solana_reconnects"],1)
+        self.assertGreater(r["raw_rows_verified"],0)
+        self.assertFalse(r["gate"]["gate_pass"])
+        self.assertEqual(r["origin"],"connectivity_preflight")
     def test_frozen_bytes(self):
         import hashlib
         self.assertEqual(hashlib.sha256(Path(__file__).with_name("frozen.json").read_bytes()).hexdigest(),"d084373677b6e6cfd5486c35b5536946e49b3c1c922590d9faddbbffe0751f95")
