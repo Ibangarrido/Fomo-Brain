@@ -1,0 +1,19 @@
+{
+  "version": "6.3.7",
+  "base_commit": "d9f43a89b4d053a898c66605cd93c9194ae8878d",
+  "audit_sha256": "acc2b0c9906313dba7f5ef4f57bfd1c4906a15298e5e9cfdf507b12dc424769a",
+  "parent_frozen_sha256": "d084373677b6e6cfd5486c35b5536946e49b3c1c922590d9faddbbffe0751f95",
+  "parent_muse_freeze_sha256": "f7b31cd53cc04a3b0235fcb2505ef40d00d11a75a7543453a526cfb3570c0a30",
+  "paper_only": true,
+  "euros": 0,
+  "entries": 0,
+  "live_authorized": false,
+  "hour_bytes": 22369621,
+  "day_bytes": 536870912,
+  "allocations": {"observer": 17000000, "exits": 3000000, "eur": 1500000, "metadata": 869621},
+  "storage": "one session root, all files recursively including SQLite journals, raw receipts, reports and temporary files; independent subcaps, no borrowing or deletion to pass; overflow or incomplete evidence censors; final measured sum and 24x projection; no claim of OS hard quota",
+  "eur": {"candidate": "Kraken public spot Trades SOLEUR", "url": "https://api.kraken.com/0/public/Trades?pair=SOLEUR&count=10", "max_body_bytes": 32768, "max_age_s": 120, "policy": "one attempt per structurally valid exit; fixed pair, positive finite decimal, trade at or before quote receipt and <=120s old, FX receipt no later than 120s after quote, no fallback; gross/minimum indicative only; net and realized null; no live calls"},
+  "legacy": {"required": 42, "original_bytes_unchanged": true, "accredit_only_original_current_equivalence": true},
+  "cohort": {"denominator": 30, "real_routes_min": 27, "fixture_credit": 0, "no_retry_or_replacement": true},
+  "operational_score": 5
+}
