@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-30",
+  "status": "RATIFIED_PRE_RUN",
+  "base_commit": "6d516d7dcefcfc0ec2e0e774822d4d1aca1ccede",
+  "brain_base": "ce7fe0553709836436fd5f0bf8dba9bb8a3a5281",
+  "paper_only": true,
+  "euros": 0,
+  "entries": 0,
+  "live_authorized": false,
+  "score_current": 5,
+  "score_target": 6,
+  "all_required": true,
+  "independent_audit": {
+    "exact_zip": true,
+    "sha256": true
+  },
+  "host": {
+    "authorized": false,
+    "zero_cost_verified": false,
+    "physical_hard_quota_verified": false,
+    "codespaces_not_started": true,
+    "require_free_compute_and_storage_remaining": true,
+    "require_budget_zero_and_stop_usage": true
+  },
+  "hour_live": {
+    "duration_seconds": 3600,
+    "frozen_json_intact": true,
+    "uptime_min_per_source": 0.99,
+    "unexplained_gaps_max": 0,
+    "birth_discrepancies_explained_fraction": 1,
+    "duplicate_journal_max": 0,
+    "latency_percentiles": [
+      50,
+      95,
+      99
+    ],
+    "hour_evidence_bytes_max": 22369621,
+    "day_evidence_bytes_max": 536870912
+  },
+  "eur_comparison": {
+    "duration_seconds": 3600,
+    "windows": 30,
+    "window_period_seconds": 120,
+    "order": {
+      "odd": "Kraken first",
+      "even": "Crypto.com first"
+    },
+    "crypto_url": "https://api.crypto.com/exchange/v1/public/get-trades?instrument_name=SOL_EUR&count=10",
+    "kraken_url": "https://api.kraken.com/0/public/Trades?pair=SOLEUR&count=10",
+    "attempts_per_source_per_window": 1,
+    "timeout_s": 10,
+    "redirects": false,
+    "retries": false,
+    "credentials": false,
+    "complete_denominator": true,
+    "age_max_seconds": 120,
+    "require_raw_response_and_hash": true,
+    "metrics": [
+      "valid/30 per source",
+      "latency median/P95",
+      "trade age median/P95",
+      "paired price difference bps",
+      "errors by type"
+    ],
+    "candidate_crypto_min_valid": 27,
+    "candidate_crypto_age_p95_max_s": 120,
+    "kraken_remains_primary": true,
+    "source_change_requires_explicit_iban_decision_and_new_freeze": true
+  },
+  "exits": {
+    "prospective_denominator": 30,
+    "real_exact_routes_min": 27,
+    "eur_conversion_max_seconds": 120,
+    "ledger_entries": 0
+  },
+  "continuity": {
+    "interrupted_session": "censor and repeat; no splicing or silent clock restart",
+    "lab_and_hourly_monitoring_not_live": true,
+    "failed_hour_score": 5
+  },
+  "not_yet_required": [
+    "profitability",
+    "strategies",
+    "42 original tests accredited"
+  ],
+  "no_automatic_promotion": true,
+  "notes": "This additional gate record does not amend existing frozen.json; independent audit still required. EUR comparison is not the main live hour. Joint budget reservations must be fixed before running; no borrowing or quota relaxation. Host approval and authorization of actual live requests remain separate."
+}
