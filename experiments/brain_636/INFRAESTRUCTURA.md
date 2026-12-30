@@ -1,0 +1,9 @@
+# Codespaces — 30/12/2026
+Official GitHub docs consulted today:
+- https://docs.github.com/en/billing/concepts/product-billing/github-codespaces
+- https://docs.github.com/en/billing/reference/product-usage-included
+- https://docs.github.com/en/billing/how-tos/set-up-budgets
+Personal Free: 120 core-hours and 15 GB-month each month; Pro: 180 and 20. A two-core instance consumes two core-hours per actual hour, excluding setup/storage. No valid payment method blocks paid overage; otherwise verify applicable hard-stop budget, not mere alerts. Free allowance is not confirmation of current remaining quota. Storage may accrue while stopped; do not extend lifetimes or create anything until confirmed.
+Account billing inspection via browser https://github.com/settings/billing returned 404 while signed out (Sign in visible); no account quota/budget observed. GitHub repository connector does not expose Codespaces billing. No Codespace created, no budget changed, nothing purchased. Local preflight free disk passed, but host, auth, billing, quotas and network not verified.
+Prerequisites: named host explicitly authorized, account billed to Iban personal, remaining compute and storage incl. startup/cleanup, hard overage block for applicable products, smallest supported machine, free disk >= twice frozen hourly cap, read-only WebSocket/RPC/quote reachability, operator available to stop after hour, preserve evidence and independently verify total bytes. Do not start if even one item unknown. No combination of interrupted sessions; censor. Keep 24h disabled. Do not use workshop 24h, Oracle, paid infrastructure, Actions schedules or current ephemeral executor as proof.
+Observer path remains as in parent README; preflight script does not authorize or start it. Separate quote lab not part of frozen hour gate. Raydium compute API documented at https://docs.raydium.io/api-reference/route-api-v2/overview ; no live request performed.
