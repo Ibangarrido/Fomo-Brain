@@ -1,0 +1,72 @@
+{
+  "version": "6.3.3-muse-denominator-freeze",
+  "date": "2026-12-30",
+  "base": "d6124076e74083c8f8f5b7b20cada9e7fe682b37",
+  "paper_only": true,
+  "entries_authorized": false,
+  "cost_eur": 0,
+  "short_seconds": 3600,
+  "long_seconds": 86400,
+  "min_uptime_each": 0.99,
+  "max_unexplained_gap_s": 0,
+  "discordances_explained_fraction": 1,
+  "max_final_duplicates": 0,
+  "latency_percentiles": [
+    50,
+    95,
+    99
+  ],
+  "short_max_bytes": 67108864,
+  "long_max_bytes": 1073741824,
+  "rotation_seconds": 3600,
+  "short_sample_offsets_s": [
+    300,
+    1800,
+    3300
+  ],
+  "long_sample_offsets_s": [
+    300,
+    7500,
+    14700,
+    21900,
+    29100,
+    36300,
+    43500,
+    50700,
+    57900,
+    65100,
+    72300,
+    79500
+  ],
+  "sample_duration_seconds": 60,
+  "birth_key": [
+    "mint",
+    "signature"
+  ],
+  "event_key": [
+    "source",
+    "signature",
+    "log_index_or_mint"
+  ],
+  "birth_denominator": "union of births received in fixed common requested window; per-source outage censored; no all-market completeness claim",
+  "concordant_sample": {
+    "method": "sort by SHA256(fixed_seed + mint + signature), first min(10,n)",
+    "seed": "MUSE-2026-12-30-633"
+  },
+  "rpc": {
+    "provider": "https://api.mainnet.solana.com",
+    "method_independence_only": true,
+    "max_transaction_version": 0,
+    "max_calls_per_sample": 40,
+    "max_calls_birth": 10000,
+    "min_interval_s": 0.5,
+    "stop_on_429": true
+  },
+  "quote_unknown": "censored",
+  "max_quote_age_s": 120,
+  "stop_bps": 1500,
+  "legacy_tests_required": 42,
+  "projection": "1h measured total bytes times 24 <= 1 GiB",
+  "no_frame_timeout_s": 5,
+  "notes": "Supersedes conflicting 95%, 512 MiB and full independent birth count in prior freeze per Muse denominator note. No market recall claim; incomplete/censored historical samples cannot certify trade capture. Latency missing reported, no numeric latency pass threshold. Existing queue drops must be zero. No 24h until audited 1h passes; 42 legacy criteria not replaced. No main/PAPER2/ledger/workflow modifications."
+}
