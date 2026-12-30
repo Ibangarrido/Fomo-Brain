@@ -1,0 +1,27 @@
+{
+  "version": "6.3.3-muse-frozen",
+  "date": "2026-12-30",
+  "base": "c942f16f6038a8be4c59a9105cae2079e5dc41df",
+  "paper_only": true,
+  "entries_authorized": false,
+  "short_seconds": 3600,
+  "long_seconds": 86400,
+  "min_common_transport_fraction": 0.95,
+  "max_gap_s": 300,
+  "min_independent_birth_coverage": 0.95,
+  "min_independent_births": 20,
+  "discordances_explained_fraction": 1,
+  "finalized_tolerance_s": 120,
+  "max_queue_dropped": 0,
+  "max_queue_lag_s": 1,
+  "max_projected_journal_bytes_24h": 536870912,
+  "required_latency_percentiles": [
+    50,
+    95,
+    99
+  ],
+  "max_quote_age_s": 120,
+  "stop_bps": 1500,
+  "required_legacy_tests": 42,
+  "notes": "Thresholds selected by Chap before this run. Coverage denominator must be independent, complete for same window, with explicit censored gaps; no denominator means fail. No 24h until every short gate passes. No changes to main, PAPER2, ledger, workflows. BTC separate. Latencies missing are unknown, not zero. Stop diagnostics only; replay 105 closed #422, never invent executions."
+}
