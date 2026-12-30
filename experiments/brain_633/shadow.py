@@ -184,7 +184,7 @@ async def live(out,seconds,max_mib=512):
                         close_timeout=1,max_size=1024**2,max_queue=64,ping_interval=None) as ws:
                     await ws.send(json.dumps(spec["request"]))
                     queue=asyncio.Queue(maxsize=256)
-                    for k in ("queue_peak","queue_overflow","queued_unprocessed","queue_lag_max_us"):c.stats.setdefault(s+"_"+k,0)
+                    for k in ("queue_peak","queue_overflow","queued_unprocessed","queue_lag_max_us","queue_backpressure","queue_wait_max_us"):c.stats.setdefault(s+"_"+k,0)
                     async def reader():
                         while time.monotonic()<deadline:
                             try:
@@ -199,9 +199,18 @@ async def live(out,seconds,max_mib=512):
                                 c.stats[s+"_received_bytes"]+=len(raw.encode() if isinstance(raw,str) else raw)
                                 item=(clock(),raw)
                             if queue.full():
-                                c.stats[s+"_queue_overflow"]+=1
-                                raise ValueError("backlog full; interval censored")
-                            queue.put_nowait(item)
+                                # Bounded backpressure instead of immediately throwing away a burst.
+                                c.stats[s+"_queue_backpressure"]+=1
+                                waited=time.monotonic()
+                                try:
+                                    await asyncio.wait_for(queue.put(item),min(1,max(.01,deadline-time.monotonic())))
+                                except asyncio.TimeoutError:
+                                    c.stats[s+"_queue_overflow"]+=1
+                                    c.stats[s+"_dropped_at_enqueue"]+=1
+                                    raise ValueError("backlog timeout; interval censored")
+                                finally:
+                                    c.stats[s+"_queue_wait_max_us"]=max(c.stats[s+"_queue_wait_max_us"],int((time.monotonic()-waited)*1e6))
+                            else:queue.put_nowait(item)
                             c.stats[s+"_queue_peak"]=max(c.stats[s+"_queue_peak"],queue.qsize())
                         await queue.put(None)
                     async def consumer():
@@ -221,9 +230,10 @@ async def live(out,seconds,max_mib=512):
                             elapsed=time.monotonic()-before
                             c.stats["max_processing_us"]=max(c.stats["max_processing_us"],int(elapsed*1e6))
                             if s in c.opened:delay=1
-                            if c.stats[s+"_frames"]%128==0:
+                            if c.stats[s+"_frames"]%512==0:
                                 c.db.commit()
-                                await asyncio.sleep(0)
+                            # Yield to the competing source and receiver; no long CPU monopolies.
+                            if c.stats[s+"_frames"]%16==0:await asyncio.sleep(0)
                     workers=[asyncio.create_task(reader()),asyncio.create_task(consumer())]
                     try:
                         await asyncio.gather(*workers)

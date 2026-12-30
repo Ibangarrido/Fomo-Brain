@@ -28,7 +28,7 @@ GET de Raydium sin wallet; tamaño en lamports meramente hipotético, no EUR ni 
 - Dedup temprano por hash del contenido de notificación en LRU acotada; identidad
   de eventos persistente en SQLite por sesión, incluido a través de reconexión.
   Evicciones del LRU contadas; duplicados antiguos todavía rechazados al decodificar.
-- Cola de aplicación de 256 por fuente, pico, demora, desbordamiento y pendientes
+- Cola de aplicación de 256 por fuente, contrapresión acotada de hasta 1 s, pico, demora, desbordamiento y pendientes
   no procesados registrados. Backoff acotado y reconexión; no se reconstruye el hueco.
   El retraso evento→recepción no mide ejecución ni buffers internos del proveedor.
 - Diario compacto encadenado por SHA-256, segmentos 4 MiB sin borrado automático,
