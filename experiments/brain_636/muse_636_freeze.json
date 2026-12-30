@@ -1,0 +1,24 @@
+{
+  "source": "FOMO_Brain_6_3_6_criterios_para_Chap_2026-12-30_MUSE.md",
+  "source_sha256": "81178ee25cf7dc1a16da86ad56aef20c35cca5fcd02fe16034557fcc81447086",
+  "parent_frozen_sha256": "d084373677b6e6cfd5486c35b5536946e49b3c1c922590d9faddbbffe0751f95",
+  "paper_only": true,
+  "euros": 0,
+  "entries": 0,
+  "sample": {
+    "mode": "fixture_only",
+    "count": 30,
+    "min_verified_real_routes": 27,
+    "max_quote_age_s": 120,
+    "position_rule": "fixture:muse636-01 through fixture:muse636-30, exact units 1000000 + index; synthetic baseline 0.00001 EUR/raw unit; stop mark 0.0000085; all at predetermined synthetic times",
+    "faults": {"05": "no_route", "12": "http_429", "19": "stale", "24": "SIGKILL_during_quote_no_receipt"},
+    "retry_policy": "none; missing, censored, stale and duplicates count as failed; no replacement",
+    "real_quote_credit_for_fixture": 0,
+    "net_unknown_if_cost_missing": true
+  },
+  "legacy": {"required": 42, "originals_unchanged": true, "waivers_require_written_iban_approval": true},
+  "codespaces": {"usage_screenshot_required": true, "zero_budget_enforced_screenshot_required": true, "idle_minutes": 90, "cores": 2, "delete_after_evidence_download": true, "authorized_now": false},
+  "live_hour": {"seconds": 3600, "source_uptime_min": 0.99, "unexplained_gaps_max": 0, "discordances_explained_fraction": 1, "duplicates_max": 0, "latency_percentiles": [50,95,99], "max_total_bytes": 22369621, "max_total_bytes_24h": 536870912, "interrupted_session": "censored; never join fragments", "authorized_now": false},
+  "evidence": {"manifest": "SHA256SUMS", "external_sha256": true, "reproducible_code_logs": true},
+  "operational_score_until_live": 5
+}
