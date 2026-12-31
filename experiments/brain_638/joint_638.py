@@ -44,6 +44,25 @@ def scan(root, caps, hour):
     if max(total["logical"],total["allocated"])>hour: raise Capacity("physical/logical total above cap")
     return {"sections":sections,"total":total}
 
+class GuardedBudget(Budget):
+    """Conservative admission for controlled metadata/EUR writes, not a kernel quota.
+    Observer and SQLite still have independent caps and sampled monitoring.
+    """
+    def write(self,section,filename,row):
+        body=serialize(row)
+        disk=scan(self.root,self.caps,self.f["hour_bytes"])
+        if section not in self.caps:
+            raise ValueError("invalid section")
+        block=os.statvfs(self.root).f_frsize
+        # Round file data up and reserve one directory block for the atomic temp name.
+        rounded=((len(body)+block-1)//block+1)*block
+        for d,cap in ((disk["sections"][section],self.caps[section]),
+                      (disk["total"],self.f["hour_bytes"])):
+            if max(d["logical"]+len(body),d["allocated"]+rounded)>cap:
+                raise Capacity("physical reservation refused before write")
+        super().write(section,filename,row)
+        scan(self.root,self.caps,self.f["hour_bytes"])
+
 class Monitor:
     def __init__(self,root,caps,hour):
         self.root,self.caps,self.hour=root,caps,hour
@@ -116,13 +135,15 @@ def audit_concurrency(root):
                     found+=1
     if found!=1: raise ValueError("missing or duplicate handshake observation")
     result=joint.audit_joint(root)
+    from cohort_recovery import validate_complete
+    validate_complete(root,json.loads((root/"metadata/report.json").read_bytes()))
     disk=scan(root,joint.freeze()["allocations"],f["storage"]["hour_bytes"])
     return {"fixture_overlap":True,"handshake_observations":found,"physical_final_sample":disk,
             "fixture_conversions":result["verified_fixture_conversions"],"kernel_hard_quota_verified":False,
             "live_gate":False}
 
 def run(root):
-    f=freeze(); b=Budget(root); root=b.root
+    f=freeze(); b=GuardedBudget(root); root=b.root
     mon=Monitor(root,b.caps,f["storage"]["hour_bytes"]); mon.start()
     p=None; conn=None
     try:
