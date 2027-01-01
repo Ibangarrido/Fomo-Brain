@@ -179,6 +179,10 @@ class PaperExit(StopStore):
     def fixture_mark(self,k,*,price,observed_ts,now,liquidity=None,known_gap=False):
         self.position(k)
         return self.observe(k,key=k,price=price,observed_ts=observed_ts,now=now,liquidity=liquidity,known_gap=known_gap)
+    def _claim_quote(self,p,m,start,url,source):
+        """Legacy mode: no durable attempt (historical fixture tests)."""
+    def _save_receipt(self,k,payload,body):
+        self.db.execute("INSERT INTO receipts(k,meta,body,sha) VALUES (?,?,?,?)",(k,payload,body,digest(payload+body)))
     def quote(self,k,*,transport=None,clock=time.time,authorized_host=False):
         """For offline replay pass a test transport (always labelled fixture).
         No default network unless operator explicitly attests host authorization.
@@ -189,6 +193,7 @@ class PaperExit(StopStore):
         source="fixture_transport" if transport is not None else "direct_https_get"
         fetch=transport if transport is not None else get_quote
         url=url_for(p); start=number(clock()); body=b""
+        self._claim_quote(p,m,start,url,source)
         result=dict(status="REJECTED",execution_verified=False,protected=False,
                     verified_simulable=False,realized_eur=None,entries_authorized=False,
                     net_eur=None,market_freshness_verified=False)
@@ -217,7 +222,7 @@ class PaperExit(StopStore):
             if meta["gap_detected"]:
                 m.gap_detected=True;self._save(m)
             payload=canonical(meta)
-            self.db.execute("INSERT INTO receipts(k,meta,body,sha) VALUES (?,?,?,?)",(k,payload,body,digest(payload+body)))
+            self._save_receipt(k,payload,body)
             self.db.commit()
         except BaseException:self.db.rollback();raise
         return meta
@@ -237,3 +242,109 @@ class PaperExit(StopStore):
                 if any(d["result"][x]!=v for x,v in check.items()):raise ValueError("receipt calculation mismatch")
             out.append(d)
         return out
+
+class TransactionalPaperExit(PaperExit):
+    """6.3.8 offline one-attempt protocol. Claim before I/O, receipt and terminal
+    state in one SQLite transaction. No recovery retry, no real transport.
+    Historical PaperExit stays available only for legacy fixture reproduction.
+    """
+    def __init__(self,path,budget=MAX_DB_BUDGET):
+        super().__init__(path,budget)
+        try:
+            self.db.execute("""CREATE TABLE IF NOT EXISTS quote_attempts (
+                k TEXT PRIMARY KEY, claim BLOB NOT NULL, sha TEXT NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('PENDING','RECEIPTED','CENSORED')),
+                receipt_id INTEGER UNIQUE,
+                CHECK((state='RECEIPTED' AND receipt_id IS NOT NULL) OR
+                      (state!='RECEIPTED' AND receipt_id IS NULL)))""")
+        except BaseException:
+            self.close()
+            raise
+
+    def quote(self,k,*,transport=None,clock=time.time,authorized_host=False):
+        if transport is None or authorized_host is not False:
+            raise PermissionError("transactional 638 is offline fixture only")
+        return super().quote(k,transport=transport,clock=clock,authorized_host=False)
+
+    def _claim_quote(self,p,m,start,url,source):
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            current=self.position(p.key); state=self._load(p.key)
+            if (current!=p or state.first_stop_ts is None or
+                state.first_stop_ts!=m.first_stop_ts or start<state.last_seen_now or
+                start<state.first_stop_ts or source!="fixture_transport"):
+                raise ValueError("invalid or stale claim")
+            if (self.db.execute("SELECT 1 FROM quote_attempts WHERE k=?",(p.key,)).fetchone()
+                or self.db.execute("SELECT 1 FROM receipts WHERE k=?",(p.key,)).fetchone()):
+                raise ValueError("one attempt per stop; no retry or replacement")
+            claim=canonical(dict(position=p.key,position_sha=digest(canonical(vars(p))),
+                                 stop_ts=state.first_stop_ts,started=start,request=url,source=source))
+            self.db.execute("INSERT INTO quote_attempts VALUES(?,?,?,'PENDING',NULL)",
+                            (p.key,claim,digest(claim)))
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def _save_receipt(self,k,payload,body):
+        # The parent has already begun IMMEDIATE; both writes commit/rollback together.
+        row=self.db.execute("SELECT claim,sha,state FROM quote_attempts WHERE k=?",(k,)).fetchone()
+        if row is None or row[2]!="PENDING" or digest(row[0])!=row[1]:
+            raise ValueError("missing, terminal or corrupt claim")
+        claim=json.loads(row[0]); meta=json.loads(payload)
+        if any(claim[x]!=meta[x] for x in ("position","stop_ts","started","request","source")):
+            raise ValueError("receipt does not bind to claim")
+        if claim["position_sha"]!=digest(canonical(vars(self.position(k)))):
+            raise ValueError("claim position changed")
+        rid=self.db.execute("INSERT INTO receipts(k,meta,body,sha) VALUES (?,?,?,?)",
+                            (k,payload,body,digest(payload+body))).lastrowid
+        if self.db.execute("UPDATE quote_attempts SET state='RECEIPTED',receipt_id=? WHERE k=? AND state='PENDING'",
+                           (rid,k)).rowcount!=1:
+            raise ValueError("attempt changed")
+
+    def censor_interrupted(self,k):
+        """Caller must first establish worker death/exclusive interrupted session.
+        No automatic timeout-based takeover. Idempotent; fences late receipt.
+        """
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.position(k);m=self._load(k)
+            row=self.db.execute("SELECT claim,sha,state FROM quote_attempts WHERE k=?",(k,)).fetchone()
+            if row is None or digest(row[0])!=row[1] or json.loads(row[0])["stop_ts"]!=m.first_stop_ts:
+                raise ValueError("invalid interrupted claim")
+            if row[2]=="RECEIPTED":raise ValueError("receipt already committed")
+            m.gap_detected=True;self._save(m)
+            self.db.execute("UPDATE quote_attempts SET state='CENSORED' WHERE k=? AND state='PENDING'",(k,))
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def audit_attempts(self):
+        """Read-only consistency check; use with exclusive/quiescent snapshot."""
+        result={}
+        for k,b,sha,state,rid in self.db.execute("SELECT k,claim,sha,state,receipt_id FROM quote_attempts ORDER BY k"):
+            if digest(b)!=sha:raise ValueError("claim digest mismatch")
+            c=json.loads(b);p=self.position(k);m=self._load(k)
+            if (c["position"]!=k or c["position_sha"]!=digest(canonical(vars(p))) or
+                c["stop_ts"] is None or c["stop_ts"]!=m.first_stop_ts or
+                c["request"]!=url_for(p) or c["source"]!="fixture_transport" or
+                number(c["started"])<m.first_stop_ts):
+                raise ValueError("claim identity mismatch")
+            ids=[i for i, in self.db.execute("SELECT id FROM receipts WHERE k=? ORDER BY id",(k,))]
+            receipts=self.audit_receipts(k)
+            if state=="RECEIPTED":
+                if ids!=[rid] or len(receipts)!=1:raise ValueError("receipt cardinality/ID mismatch")
+                r=receipts[0]; v=r["result"]
+                if (any(c[x]!=r[x] for x in ("position","stop_ts","started","request","source")) or
+                    v["status"] not in ("REJECTED","FIXTURE_QUOTE_STRUCTURAL") or
+                    any(v.get(x) is not False for x in ("execution_verified","protected","verified_simulable","entries_authorized","market_freshness_verified")) or
+                    v.get("realized_eur") is not None or v.get("net_eur") is not None):
+                    raise ValueError("invalid transactional receipt")
+            elif state not in ("PENDING","CENSORED") or ids or rid is not None:
+                raise ValueError("invalid incomplete attempt")
+            if state=="CENSORED" and not m.gap_detected:raise ValueError("censored gap erased")
+            result[k]=state
+        if {k for k, in self.db.execute("SELECT DISTINCT k FROM receipts")}-set(result):
+            raise ValueError("receipt without claim")
+        return result
