@@ -8,7 +8,7 @@ import joint
 from joint import Budget, Capacity, Observer, readonly_exit, convert_receipt, fixture_body, serialize
 from muse_cohort import run as exit_cohort
 from observer import verify_rotations
-from paper_exit import PaperExit
+from paper_exit import PaperExit, TransactionalPaperExit
 FREEZE_SHA="678081bd5bd0124bc34fc5e229b8ac9bbff70ffebc4fba0c3abd9c34ad476c59"
 def freeze():
     data=(HERE/"muse_638_freeze.json").read_bytes()
@@ -102,7 +102,7 @@ def _worker(out, conn):
         return r
     try:
         with patch.object(PaperExit,"fixture_mark",mark),patch.object(socket.socket,"connect",side_effect=AssertionError("network forbidden")),patch.object(socket.socket,"connect_ex",side_effect=AssertionError("network forbidden")):
-            exit_cohort(out)
+            exit_cohort(out,transactional=True)
         conn.send(("complete",time.monotonic_ns(),os.getpid()))
     except BaseException as e:
         conn.send(("error",str(e),os.getpid())); raise
@@ -137,6 +137,13 @@ def audit_concurrency(root):
     result=joint.audit_joint(root)
     from cohort_recovery import validate_complete
     validate_complete(root,json.loads((root/"metadata/report.json").read_bytes()))
+    db=readonly_exit(root/"exits/shadow.sqlite")
+    try:
+        # Same immutable snapshot and inherited receipt checks, no recovery writes.
+        attempts=TransactionalPaperExit.audit_attempts(db)
+        expected={f"fixture:muse636-{i:02d}":("CENSORED" if i==24 else "RECEIPTED") for i in range(1,31)}
+        if attempts!=expected:raise ValueError("transactional cohort attempts mismatch")
+    finally:db.close()
     disk=scan(root,joint.freeze()["allocations"],f["storage"]["hour_bytes"])
     return {"fixture_overlap":True,"handshake_observations":found,"physical_final_sample":disk,
             "fixture_conversions":result["verified_fixture_conversions"],"kernel_hard_quota_verified":False,
