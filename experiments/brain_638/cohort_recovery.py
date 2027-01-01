@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from decimal import Decimal
 from joint import readonly_exit
-from paper_exit import PaperExit, Position
+from paper_exit import PaperExit, TransactionalPaperExit, Position
 from muse_cohort import key, read_freeze
 from test_636 import MINT
 
@@ -98,8 +98,16 @@ def recover_interrupted(path):
             raise ValueError("corrupt interrupted database")
     finally:db.close()
     before=reconstruct(path)
-    s=PaperExit(path)
-    s.close()
+    with sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True) as db:
+        strict=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_attempts'").fetchone() is not None
+    db.close()
+    s=(TransactionalPaperExit if strict else PaperExit)(path)
+    try:
+        if strict:
+            for k,state in s.audit_attempts().items():
+                if state=="PENDING":s.censor_interrupted(k)
+            s.audit_attempts()
+    finally:s.close()
     after=reconstruct(path)
     if any(r["gap_detected"] is not True for r in after["rows"] if r["raw_units"] is not None):
         raise ValueError("gap not latched")
