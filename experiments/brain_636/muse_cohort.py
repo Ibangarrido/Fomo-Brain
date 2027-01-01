@@ -9,7 +9,7 @@ import urllib.error
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
-from paper_exit import PaperExit, Position, SOL
+from paper_exit import PaperExit, TransactionalPaperExit, Position, SOL
 from test_636 import MINT, POOL
 
 HERE = Path(__file__).resolve().parent
@@ -57,11 +57,12 @@ def summarize(rows, f):
             "real_gate_pass": False, "unexpected_positions": unexpected,
             "execution_verified": 0, "realized_eur": None, "rows": result}
 
-def run(out):
+def run(out, *, transactional=False):
     f = read_freeze()
     out.mkdir(exist_ok=False)
     db = out / "shadow.sqlite"
-    s = PaperExit(db)
+    store_cls = TransactionalPaperExit if transactional else PaperExit
+    s = store_cls(db)
     rows = []
     try:
         # Fixed cohort, frozen before any execution; no retries or substitutions.
@@ -78,19 +79,20 @@ def run(out):
             killed = None
             if fault == "SIGKILL_during_quote_no_receipt":
                 s.close()
-                kill_code = """from paper_exit import PaperExit
+                kill_code = """from paper_exit import PaperExit, TransactionalPaperExit
 import os,signal,sys
-s=PaperExit(sys.argv[1])
+s=(TransactionalPaperExit if sys.argv[4]=="1" else PaperExit)(sys.argv[1])
 def die(url): os.kill(os.getpid(),signal.SIGKILL)
 s.quote(sys.argv[2],transport=die,clock=lambda:float(sys.argv[3]))
 """
-                proc = subprocess.run([sys.executable,"-c",kill_code,str(db.resolve()),k,str(t+1)],cwd=HERE)
+                proc = subprocess.run([sys.executable,"-c",kill_code,str(db.resolve()),k,str(t+1),"1" if transactional else "0"],cwd=HERE)
                 killed = proc.returncode
-                s = PaperExit(db)
+                s = store_cls(db)
                 if killed != -signal.SIGKILL:
                     raise RuntimeError("expected actual SIGKILL")
                 if s.audit_receipts(k) or s._load(k).first_stop_ts != t or not s._load(k).gap_detected:
                     raise RuntimeError("stop recovery mismatch")
+                if transactional:s.censor_interrupted(k)
                 recovered = s.fixture_mark(k,price=Decimal("0.0000085"),
                                            observed_ts=t+2,now=t+2,liquidity=0)
                 if recovered["new_stop_intent"]:
